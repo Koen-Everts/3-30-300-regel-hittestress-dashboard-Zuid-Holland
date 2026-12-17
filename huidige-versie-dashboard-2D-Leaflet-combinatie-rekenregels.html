@@ -22,7 +22,7 @@
    2. De opmaak en het programma staan leesbaar in de GitHub-repository
       Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland, in de map
       code/ (css/ en js/). Dit bestand laadt ze via jsDelivr, vast op de
-      versie v17-12-2026-e (CODE_PLEKKEN, bovenaan in <head>). Lukt dat niet,
+      commit e0b684d (CODE_PLEKKEN, bovenaan in <head>). Lukt dat niet,
       dan probeert het GitHub Pages.
       Alleen DEEL A (instellingen 1 tot en met 21, bovenaan in
       code/js/<dashboard>/2-dashboard.js) is bedoeld om aan te passen.
@@ -132,9 +132,9 @@ const KEUZE_GEDEELD = new Set(["weergave", "dash-tab", "dash-tekstgrootte", "lag
 function keuzeOpslag(eigen, sleutel) { return (KEUZE_GEDEELD.has(sleutel) ? 'pzh-viewer-keuze:' : 'pzh-viewer-vooraf:') + sleutel; }
 </script>
 <script>
-  // Waar de leesbare code en opmaak staan (map code/ in de GitHub-repository). Eerst jsDelivr, vast op versie v17-12-2026-e,
+  // Waar de leesbare code en opmaak staan (map code/ in de GitHub-repository). Eerst jsDelivr, vast op commit e0b684d,
   // dan GitHub Pages als reserve. Lukt een opmaakbestand niet, dan probeert codeReserve de volgende plek.
-  window.CODE_PLEKKEN = ['https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@v17-12-2026-e/code/',
+  window.CODE_PLEKKEN = ['https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@e0b684d843253fa4f5831db8fe24fa614b06ae3a/code/',
                          'https://koen-everts.github.io/3-30-300-regel-hittestress-dashboard-Zuid-Holland/code/'];
   function codeReserve(el) {
     var a = el.getAttribute('href'), i = window.CODE_PLEKKEN.findIndex(function (p) { return a.indexOf(p) === 0; });
@@ -171,19 +171,19 @@ function keuzeOpslag(eigen, sleutel) { return (KEUZE_GEDEELD.has(sleutel) ? 'pzh
     de laatste regel voor een onderdeel bepaalt hoe het eruitziet.
     Kleuren en maten staan op één plek als variabelen in :root (deel S).
   -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@v17-12-2026-e/code/css/2d-basis.css" onerror="codeReserve(this)">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@v17-12-2026-e/code/css/2d-kaartknoppen.css" onerror="codeReserve(this)" id="stijl-kaartknoppen-3d">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@v17-12-2026-e/code/css/kopbalk.css" onerror="codeReserve(this)" id="stijl-kopbalk">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@e0b684d843253fa4f5831db8fe24fa614b06ae3a/code/css/2d-basis.css" onerror="codeReserve(this)">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@e0b684d843253fa4f5831db8fe24fa614b06ae3a/code/css/2d-kaartknoppen.css" onerror="codeReserve(this)" id="stijl-kaartknoppen-3d">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@e0b684d843253fa4f5831db8fe24fa614b06ae3a/code/css/kopbalk.css" onerror="codeReserve(this)" id="stijl-kopbalk">
 
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@v17-12-2026-e/code/css/rekenregels-keuze.css" onerror="codeReserve(this)">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@e0b684d843253fa4f5831db8fe24fa614b06ae3a/code/css/rekenregels-keuze.css" onerror="codeReserve(this)">
 
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@v17-12-2026-e/code/css/2d-instellingen.css" onerror="codeReserve(this)">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@e0b684d843253fa4f5831db8fe24fa614b06ae3a/code/css/2d-instellingen.css" onerror="codeReserve(this)">
 </head>
 <body>
 <!-- Kopbalk met het logo van de provincie Zuid-Holland (deel AB) -->
 
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@v17-12-2026-e/code/css/logo.css" onerror="codeReserve(this)" id="stijl-officieel-logo">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@v17-12-2026-e/code/css/kopbalk-tabjes.css" onerror="codeReserve(this)" id="stijl-kopbalk-tabjes">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@e0b684d843253fa4f5831db8fe24fa614b06ae3a/code/css/logo.css" onerror="codeReserve(this)" id="stijl-officieel-logo">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland@e0b684d843253fa4f5831db8fe24fa614b06ae3a/code/css/kopbalk-tabjes.css" onerror="codeReserve(this)" id="stijl-kopbalk-tabjes">
 <header id="pzhKopbalk" aria-label="Provincie Zuid-Holland, Dashboard 3-30-300">
   <span class="pzh-wapen" role="img" aria-label="Wapen van de provincie Zuid-Holland"></span>
   <span class="woordmerk"><span class="pzh-woordmerk"><span>provincie</span><span>Zuid-Holland</span></span></span>

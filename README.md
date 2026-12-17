@@ -16,7 +16,7 @@ Dashboard 3-30-300 en hittestress voor de provincie Zuid-Holland, versie 17-12-2
 Het bevat gemeente, wijk en buurt kiezen, de cijfers per gebied, de normen, hittestress, woning zoeken en een uitleg.
 
 Elk dashboard is één leesbaar HTML-bestand (630 tot 745 regels). De leesbare code en opmaak staan in de map `code/`
-(`code/css/` en `code/js/`). Het HTML-bestand laadt die via jsDelivr, vast op de tag `v17-12-2026-e`, met GitHub Pages
+(`code/css/` en `code/js/`). Het HTML-bestand laadt die via jsDelivr, vast op commit `e0b684d` (de versie van 17-12-2026 e), met GitHub Pages
 als reserve. De instellingen staan bovenaan in `code/js/<dashboard>/2-dashboard.js` (DEEL A).
 
 Het dashboard haalt de gegevens op uit de map `data/` naast het bestand. Staat die map er niet, dan haalt het de
