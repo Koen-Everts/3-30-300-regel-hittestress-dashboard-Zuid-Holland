@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<!--
+  =====================================================================
+   DASHBOARD 3-30-300 EN HITTESTRESS ZUID-HOLLAND (3D, leesbare versie)
+   versie 17-12-2026 d
+  =====================================================================
+
+   WAT DOET HET?
+   Op een 3D-kaart van Zuid-Holland laat dit dashboard per gemeente, wijk,
+   buurt en woning zien in hoeverre wordt voldaan aan de 3-30-300-regel:
+     3   = vanuit elke woning minstens 3 bomen in zicht,
+     30  = minstens 30% boomkroon binnen 500 m van de woning,
+     300 = elke woning binnen 300 m lopen van een park of ander groen.
+   Daarnaast het hitte-eilandeffect per buurt (RIVM).
+
+   WAAR BESTAAT HET UIT?
+   Alles staat in dit ene bestand: de opmaak (<style>), de onderdelen op
+   het scherm (<body>) en het programma (<script>, onderaan). De gegevens
+   staan NIET in dit bestand. Het dashboard haalt ze op uit:
+     1. de map data/ naast dit bestand (op een server, zoals MapStore),
+     2. anders /static/data/,
+     3. anders online uit de GitHub-repository (DATA_ONLINE, deel 1).
+   Online staan alleen de openbare gegevens: zonder de 3, de 30 en de
+   gegevens per woning, omdat die uit bronnen komen die niet openbaar
+   zijn (bomenregister van NEO, BKB 2024). Het dashboard meldt dat dan,
+   toont geen totaalscore en kleurt de buurten op de 300.
+
+   DE KAART (zoals in het voorbeeldscript)
+   Cesium van cesium.com, de luchtfoto van PDOK (WMTS), de BRT-kaart, de
+   kadastrale kaart (WMS), het terrein van de PDOK 3D Basisvoorziening en
+   de 3D BAG (lod22) van de TU Delft.
+
+   HET PROGRAMMA (deel 1 tot en met 11)
+    1  Instellingen (aanpassen mag)      7  Gemeente, wijk en buurt kiezen
+    2  Hulpfuncties                       8  Het dashboard vullen
+    3  Gegevens ophalen                   9  Hittestress (RIVM)
+    4  De 3-30-300-regel rekenen         10  Woning zoeken en aanklikken
+    5  De 3D-kaart                       11  Uitleg en start
+    6  Buurten op de kaart en legenda
+
+   Zie ook de gebruikershandleiding en de technische documentatie.
+  =====================================================================
+-->
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard 3-30-300 Zuid-Holland (3D)</title>
+
+  <!--
+    Reserveroute voor de rekenhulpjes van Cesium ("Web Workers"). Sommige
+    omgevingen weigeren een worker vanaf een "blob"-adres. Dit stukje start
+    dezelfde code dan op een andere manier. In een gewone browser merk je
+    hier niets van.
+  -->
+  <script>
+    (function () {
+      var OrigWorker = window.Worker, OrigBlob = window.Blob, origCreate = URL.createObjectURL;
+      if (!OrigWorker || !OrigBlob) return;
+      var bronPerBlob = new WeakMap(), bronPerUrl = new Map(), laatsteBron = null;
+      function Blob2(delen, opties) {
+        var b = new OrigBlob(delen, opties);
+        if (delen && delen.length && /javascript/.test((opties && opties.type) || '') &&
+            Array.prototype.every.call(delen, function (d) { return typeof d === 'string'; })) {
+          laatsteBron = Array.prototype.join.call(delen, '');
+          bronPerBlob.set(b, laatsteBron);
+        }
+        return b;
+      }
+      Blob2.prototype = OrigBlob.prototype;
+      Object.setPrototypeOf(Blob2, OrigBlob);
+      window.Blob = Blob2;
+      URL.createObjectURL = function (obj) {
+        var url = origCreate.apply(URL, arguments);
+        if (bronPerBlob.has(obj)) bronPerUrl.set(String(url), bronPerBlob.get(obj));
+        return url;
+      };
+      function Worker2(url, opties) {
+        try { return new OrigWorker(url, opties); }
+        catch (fout) {
+          var u = String(url);
+          var bron = bronPerUrl.get(u) || (/^(blob|blob-request):/.test(u) ? laatsteBron : null);
+          if (bron == null) throw fout;
+          var m = /CesiumWorkers\["([^"]+)"\]/.exec(bron);
+          if (m && window.Cesium) {
+            return new OrigWorker(window.Cesium.buildModuleUrl('Workers/' + m[1] + '.js'), { type: 'module' });
+          }
+          return new OrigWorker('data:text/javascript;charset=utf-8,' + encodeURIComponent(bron), opties);
+        }
+      }
+      Worker2.prototype = OrigWorker.prototype;
+      window.Worker = Worker2;
+    })();
+  </script>
+
+  <!-- Cesium: de bibliotheek die de 3D-kaart tekent (zoals in het voorbeeldscript) -->
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.133/Build/Cesium/Cesium.js"></script>
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.133/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+
+  <style>
+    /* ---------- Algemeen ---------- */
+    :root {
+      --blauw: #1a56c4;
+      --donker: #1f2a44;
+      --paars: #281f6b;
+      --rand: #dde3ec;
+      --licht: #f3f6fb;
+      --kop-hoogte: 60px;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; color: var(--donker); }
+    button, select, input { font: inherit; }
+    .klein { font-size: 12px; color: #5a6478; }
+
+    /* ---------- Kopbalk ---------- */
+    #kop {
+      position: fixed; top: 0; left: 0; right: 0; height: var(--kop-hoogte); z-index: 20;
+      display: flex; align-items: center; gap: 14px; padding: 0 14px;
+      background: #fff; border-bottom: 1px solid var(--rand); box-shadow: 0 1px 4px rgba(0, 0, 0, .06);
+    }
+    #kop .provincie { color: var(--paars); font-weight: 700; line-height: 1.1; font-size: 14px; }
+    #kop h1 { margin: 0; font-size: 18px; white-space: nowrap; }
+    #kop h1 .versie { display: block; font-size: 11px; font-weight: 400; color: #5a6478; }
+    .keuze { display: flex; flex-direction: column; font-size: 11px; font-weight: 600; text-transform: uppercase; color: #5a6478; }
+    .keuze select { margin-top: 2px; max-width: 190px; padding: 4px 6px; border: 1px solid var(--rand); border-radius: 6px; text-transform: none; color: var(--donker); }
+    #zoekVak { position: relative; margin-left: auto; }
+    #zoek { width: 260px; padding: 7px 10px; border: 1px solid var(--rand); border-radius: 18px; }
+    #suggesties {
+      position: absolute; top: 38px; left: 0; right: 0; margin: 0; padding: 4px 0; list-style: none;
+      background: #fff; border: 1px solid var(--rand); border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, .12);
+    }
+    #suggesties li { padding: 6px 10px; cursor: pointer; }
+    #suggesties li:hover, #suggesties li.actief { background: var(--licht); }
+    .rondeknop { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--rand); background: #fff; font-weight: 700; cursor: pointer; }
+
+    /* ---------- Kaart ---------- */
+    #kaart { position: fixed; top: var(--kop-hoogte); left: 0; right: 0; bottom: 0; }
+    .paneeltje {
+      position: fixed; z-index: 10; background: rgba(255, 255, 255, .96);
+      border: 1px solid var(--rand); border-radius: 10px; box-shadow: 0 2px 10px rgba(0, 0, 0, .12); padding: 10px 12px;
+    }
+    #lagen { top: calc(var(--kop-hoogte) + 12px); left: 12px; min-width: 190px; }
+    #lagen h2, #legenda h2 { margin: 0 0 6px; font-size: 13px; }
+    #lagen label { display: block; margin: 3px 0; cursor: pointer; }
+    #legenda { left: 12px; bottom: 30px; max-width: 360px; }
+    #legendaKlassen { display: flex; gap: 2px; margin: 6px 0 2px; }
+    #legendaKlassen span { flex: 1; text-align: center; font-size: 10px; }
+    #legendaKlassen i { display: block; height: 10px; border-radius: 2px; margin-bottom: 2px; }
+    #hint { position: fixed; z-index: 10; top: calc(var(--kop-hoogte) + 12px); left: 50%; transform: translateX(-50%);
+            background: var(--donker); color: #fff; padding: 6px 12px; border-radius: 16px; font-size: 13px; }
+
+    /* ---------- Dashboard rechts ---------- */
+    #paneel {
+      position: fixed; z-index: 10; top: calc(var(--kop-hoogte) + 12px); right: 12px; bottom: 30px; width: 380px;
+      display: flex; flex-direction: column; background: #fff; border: 1px solid var(--rand); border-radius: 12px;
+      box-shadow: 0 2px 14px rgba(0, 0, 0, .14);
+    }
+    #tabs { display: flex; border-bottom: 1px solid var(--rand); }
+    #tabs button { flex: 1; padding: 10px; border: 0; background: none; cursor: pointer; font-weight: 600; color: #5a6478; border-bottom: 3px solid transparent; }
+    #tabs button[aria-selected="true"] { color: var(--blauw); border-bottom-color: var(--blauw); }
+    #inhoud { overflow-y: auto; padding: 12px 14px; flex: 1; }
+    .gebied { margin: 0 0 2px; font-size: 17px; }
+    .soort { font-size: 11px; font-weight: 700; text-transform: uppercase; color: #5a6478; }
+    .score { display: flex; align-items: center; gap: 12px; margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: var(--licht); }
+    .score .getal { font-size: 32px; font-weight: 800; }
+    .onderdeel { display: grid; grid-template-columns: 44px 1fr; gap: 8px; margin: 10px 0; }
+    .onderdeel .nr { align-self: start; text-align: center; padding: 3px 0; border-radius: 6px; color: #fff; font-weight: 700; background: var(--blauw); }
+    .balk { height: 8px; border-radius: 4px; background: #e6eaf0; margin: 4px 0 2px; overflow: hidden; }
+    .balk i { display: block; height: 100%; }
+    .lijst { width: 100%; border-collapse: collapse; margin: 4px 0 10px; }
+    .lijst td { padding: 4px 2px; border-bottom: 1px solid #eef1f5; }
+    .lijst td.r { text-align: right; white-space: nowrap; }
+    .linkknop { border: 0; background: none; padding: 0; color: var(--blauw); cursor: pointer; text-align: left; }
+    .stip { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+    details { margin: 12px 0; border: 1px solid var(--rand); border-radius: 8px; padding: 6px 10px; }
+    summary { cursor: pointer; font-weight: 600; }
+    .instelling { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 8px 0; }
+    .instelling input, .instelling select { width: 150px; padding: 3px 6px; border: 1px solid var(--rand); border-radius: 6px; }
+    .knop { padding: 6px 12px; border: 1px solid var(--blauw); border-radius: 16px; background: #fff; color: var(--blauw); cursor: pointer; }
+    .melding { margin: 0 0 12px; padding: 8px 10px; border-radius: 6px; background: #fff4ce; border: 1px solid #d9b84a; color: #3d3100; font-size: 13px; }
+    .fout { margin: 0 0 12px; padding: 8px 10px; border-radius: 6px; background: #fdecea; color: #7a1c14; }
+    .oordeel { margin: 8px 0; padding: 8px 10px; border-radius: 8px; color: #fff; font-weight: 700; }
+    #voet { padding: 8px 14px; border-top: 1px solid var(--rand); font-size: 12px; color: #5a6478; }
+
+    /* ---------- Uitlegvenster ---------- */
+    dialog { max-width: 620px; border: 0; border-radius: 12px; padding: 20px 24px; box-shadow: 0 8px 30px rgba(0, 0, 0, .3); }
+    dialog::backdrop { background: rgba(20, 30, 50, .45); }
+    dialog h2 { margin-top: 0; }
+    .regel { display: flex; gap: 8px; margin: 10px 0; }
+    .regel div { flex: 1; padding: 8px; border-radius: 8px; background: var(--licht); }
+    .regel b { display: block; font-size: 20px; color: var(--blauw); }
+
+    /* ---------- Kleine schermen: het dashboard onderaan ---------- */
+    @media (max-width: 900px) {
+      #kop { flex-wrap: wrap; height: auto; padding: 6px 10px; }
+      #kop h1, #zoekVak { display: none; }
+      #paneel { top: auto; left: 8px; right: 8px; width: auto; height: 45%; bottom: 8px; }
+      #legenda { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Kopbalk: kiezen van gemeente, wijk en buurt, en zoeken op adres -->
+<header id="kop">
+  <div class="provincie">provincie<br>Zuid-Holland</div>
+  <h1>Dashboard 3-30-300 <span class="versie" id="versie"></span></h1>
+  <label class="keuze">Gemeente<select id="kiesGemeente" aria-label="Kies een gemeente"></select></label>
+  <label class="keuze">Wijk<select id="kiesWijk" aria-label="Kies een wijk"></select></label>
+  <label class="keuze">Buurt<select id="kiesBuurt" aria-label="Kies een buurt"></select></label>
+  <div id="zoekVak">
+    <input id="zoek" type="search" placeholder="Zoek een adres" autocomplete="off" aria-label="Zoek een adres">
+    <ul id="suggesties" role="listbox" hidden></ul>
+  </div>
+  <button class="rondeknop" id="uitlegKnop" title="Uitleg over het dashboard" aria-haspopup="dialog">i</button>
+</header>
+
+<!-- De 3D-kaart -->
+<div id="kaart"></div>
+<div id="hint">Klik op een buurt voor de cijfers, of op een gebouw voor de woning</div>
+
+<!-- Kaartlagen aan en uit -->
+<section id="lagen" class="paneeltje" aria-label="Kaartlagen">
+  <h2>Kaartlagen</h2>
+  <div id="lagenLijst"></div>
+</section>
+
+<!-- Legenda -->
+<section id="legenda" class="paneeltje" aria-label="Legenda">
+  <h2 id="legendaTitel"></h2>
+  <div id="legendaKlassen"></div>
+  <div id="legendaExtra" class="klein"></div>
+</section>
+
+<!-- Het dashboard rechts -->
+<aside id="paneel" aria-label="Dashboard">
+  <div id="tabs" role="tablist">
+    <button role="tab" data-tab="regel" aria-selected="true">3-30-300</button>
+    <button role="tab" data-tab="hitte" aria-selected="false">Hittestress</button>
+  </div>
+  <div id="inhoud" aria-live="polite"></div>
+  <div id="voet">Indicatie op basis van open data, geen officieel oordeel van de Provincie Zuid-Holland.</div>
+</aside>
+
+<!-- Uitleg -->
+<dialog id="uitleg" aria-labelledby="uitlegTitel">
+  <h2 id="uitlegTitel">Hoe groen is jouw buurt?</h2>
+  <p>Dit dashboard laat zien hoe de buurten in Zuid-Holland scoren op de <strong>3-30-300-regel</strong> voor groen in de stad:</p>
+  <div class="regel">
+    <div><b>3</b>Vanuit je woning zie je minstens 3 bomen.</div>
+    <div><b>30</b>Binnen 500 m van je woning is minstens 30% van het land bedekt met boomkronen.</div>
+    <div><b>300</b>Binnen 300 m lopen ben je bij een park of ander openbaar groen.</div>
+  </div>
+  <p><strong>Zo werkt het.</strong> Kies bovenin een gemeente, wijk of buurt, of klik op een buurt op de kaart.
+     Rechts zie je welk deel van de woningen aan de 3, de 30 en de 300 voldoet. De <strong>groenscore</strong>
+     (0 tot 100) is het gemiddelde van de drie. Klik op een gebouw of zoek een adres voor de uitslag van één woning.
+     Op het tabblad <strong>Hittestress</strong> zie je hoeveel warmer een buurt is dan het buitengebied.</p>
+  <p><strong>Instellingen.</strong> Onder Instellingen kun je de normen aanpassen en kiezen of de 300 telt met parken
+     vanaf 1 ha of met al het openbare groen vanaf 300 m².</p>
+  <p><strong>Kleuren.</strong> Rood is weinig groen, donkergroen is veel groen. Grijs betekent: geen gegevens.</p>
+  <p class="klein">Bronnen: CBS, BAG en TOP10NL (Kadaster), OpenStreetMap, RIVM (hitte-eiland), 3D BAG (TU Delft),
+     PDOK. De 3 en de 30 zijn vooraf berekend door de Provincie Zuid-Holland. De uitkomsten zijn een indicatie en
+     kunnen afwijken van gegevens van gemeenten.</p>
+  <p id="uitlegOpenbaar" class="melding" hidden></p>
+  <form method="dialog"><button class="knop">Aan de slag</button></form>
+</dialog>
+
+<script>
+"use strict";
+
+// #####################################################################
+//  1. INSTELLINGEN (aanpassen mag)
+// #####################################################################
+
+const VERSIE = '17-12-2026 d';
+
+// Waar de gegevens staan: eerst naast dit bestand, dan op de server, dan online (openbare versie)
+const DATA_ONLINE = 'https://raw.githubusercontent.com/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland/main/data/';
+const DATA_MAPPEN = ['data/', '/static/data/', DATA_ONLINE];
+
+// Bij het openen
+const START_GEMEENTE = 'GM0518';                         // 's-Gravenhage
+const NORM_STANDAARD = { bomen: 3, kroon: 30, park: 300 };
+const GROEN_VANAF_STANDAARD = '1';                       // '1' = park vanaf 1 ha, '03' = groen vanaf 300 m²
+
+// Kleuren van de klassen (zoals Cobra Groeninzicht): tot 35, 45, 55, 65, 75, 85 en vanaf 85
+const KLASSE_GRENZEN = [35, 45, 55, 65, 75, 85, 101];
+const KLASSE_KLEUREN = ['#b03719', '#d17a00', '#db9a02', '#fcd93d', '#abba00', '#558c22', '#005c2b'];
+const KLEUR_GEEN = '#9e9e9e';
+const DOORZICHTIG = 0.6;                                 // hoe goed je de kaart door de buurtkleuren ziet (0 tot 1)
+
+// Hitte-eiland (RIVM): klassen in °C en vanaf hoeveel graden de warmste kleur
+const HITTE_GRENZEN = { matig: 1.0, sterk: 1.5, zeer: 2.0 };
+const HITTE_SCHAAL = 2.5;
+
+// Kaartdiensten (zoals in het voorbeeldscript)
+const TERREIN_URL = 'https://api.pdok.nl/kadaster/3d-basisvoorziening/ogc/v1/collections/digitaalterreinmodel/quantized-mesh';
+const GEBOUWEN_3D_URL = 'https://data.3dbag.nl/v20250903/cesium3dtiles/lod22/tileset.json';
+const KAARTLAGEN = [
+  { naam: 'BRT kaart (grijs)', aan: true, maak: () => new Cesium.UrlTemplateImageryProvider({
+      url: 'https://service.pdok.nl/kadaster/brt-achtergrondkaart/wmts/v2_0/grijs/EPSG:3857/{z}/{x}/{y}.png', maximumLevel: 19 }) },
+  { naam: 'Luchtfoto', aan: false, maak: () => new Cesium.WebMapTileServiceImageryProvider({
+      url: 'https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0?', layer: 'Actueel_orthoHR', style: 'default',
+      format: 'image/jpeg', tileMatrixSetID: 'EPSG:3857', maximumLevel: 20 }) },
+  { naam: 'Kadastrale kaart', aan: false, maak: () => new Cesium.WebMapServiceImageryProvider({
+      url: 'https://service.pdok.nl/kadaster/kadastralekaart/wms/v5_0', layers: 'Kadastralekaart',
+      parameters: { transparent: true, format: 'image/png' } }) },
+];
+
+// Diensten voor adressen, panden en hitte
+const BAG_OGC = 'https://api.pdok.nl/kadaster/bag/ogc/v2/collections';
+const LOCATIESERVER = 'https://api.pdok.nl/bzk/locatieserver/search/v3_1';
+const RIVM_WCS = 'https://data.rivm.nl/geo/ank/wcs';
+const HITTE_LAAG = 'Stedelijk_hitte_eiland_effect_01062022_v2';
+const HITTE_CEL_M = 20;                                  // rastercel voor het buurtgemiddelde (meter)
+const GEOTIFF_JS = 'https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js';
+
+
+// #####################################################################
+//  2. HULPFUNCTIES
+// #####################################################################
+
+// Getallen op zijn Nederlands: 1.234 en 12,5
+const getal = v => Math.round(v).toLocaleString('nl-NL');
+const dec = (v, d = 1) => v.toLocaleString('nl-NL', { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = v => (v == null ? '–' : `${dec(v, 0)}%`);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, t => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[t]));
+const $ = id => document.getElementById(id);
+
+// Kleur bij een waarde van 0 tot 1 (1 = groen)
+function klasse(t) {
+  const v = Math.max(0, Math.min(1, t)) * 100;
+  const i = KLASSE_GRENZEN.findIndex(g => v < g);
+  return i < 0 ? KLASSE_KLEUREN.length - 1 : i;
+}
+const kleurVan = t => (t == null || isNaN(t) ? KLEUR_GEEN : KLASSE_KLEUREN[klasse(t)]);
+
+// Van lengte- en breedtegraad naar Rijksdriehoek (meter) en terug
+function naarRD(lon, lat) {
+  const p = 0.36 * (lat - 52.15517440), l = 0.36 * (lon - 5.38720621);
+  const x = 155000 + 190094.945 * l - 11832.228 * p * l - 114.221 * p * p * l - 32.391 * l ** 3 - 0.705 * p
+    - 2.340 * p ** 3 * l - 0.608 * p * l ** 3 - 0.008 * l * l + 0.148 * p * p * l ** 3;
+  const y = 463000 + 309056.544 * p + 3638.893 * l * l + 73.077 * p * p - 157.984 * p * l * l + 59.788 * p ** 3
+    + 0.433 * l - 6.439 * p * p * l * l - 0.032 * p * l + 0.092 * l ** 4 - 0.054 * p * l ** 4;
+  return [x, y];
+}
+function naarWgs(x, y) {
+  const dx = (x - 155000) * 1e-5, dy = (y - 463000) * 1e-5;
+  const K = [[0, 1, 3235.65389], [2, 0, -32.58297], [0, 2, -0.24750], [2, 1, -0.84978], [0, 3, -0.06550], [2, 2, -0.01709],
+             [1, 0, -0.00738], [4, 0, 0.00530], [2, 3, -0.00039], [4, 1, 0.00033], [1, 1, -0.00012]];
+  const L = [[1, 0, 5260.52916], [1, 1, 105.94684], [1, 2, 2.45656], [3, 0, -0.81885], [1, 3, 0.05594], [3, 1, -0.05607],
+             [0, 1, 0.01199], [3, 2, -0.00256], [1, 4, 0.00128], [0, 2, 0.00022], [2, 0, -0.00022], [5, 0, 0.00026]];
+  let la = 0, lo = 0;
+  for (const [p, q, c] of K) la += c * dx ** p * dy ** q;
+  for (const [p, q, c] of L) lo += c * dx ** p * dy ** q;
+  return [5.38720621 + lo / 3600, 52.15517440 + la / 3600];
+}
+
+// De vlakken van een GeoJSON-geometrie (Polygon of MultiPolygon) als lijst
+const vlakkenVan = g => (g?.type === 'Polygon' ? [g.coordinates] : g?.type === 'MultiPolygon' ? g.coordinates : []);
+
+// Ligt een punt binnen een vlak? (even-oneven regel, gaten tellen mee)
+function binnenVlak([x, y], geometrie) {
+  let binnen = false;
+  for (const vlak of vlakkenVan(geometrie)) {
+    for (const ring of vlak) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i], [xj, yj] = ring[j];
+        if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) binnen = !binnen;
+      }
+    }
+  }
+  return binnen;
+}
+
+// Rechthoek om een geometrie: [west, zuid, oost, noord]
+function rechthoek(geometrieen) {
+  let w = 180, z = 90, o = -180, n = -90;
+  for (const g of geometrieen) for (const vlak of vlakkenVan(g)) for (const [x, y] of vlak[0]) {
+    if (x < w) w = x; if (x > o) o = x; if (y < z) z = y; if (y > n) n = y;
+  }
+  return [w, z, o, n];
+}
+
+// JSON ophalen met een duidelijke foutmelding
+async function haalJson(url) {
+  const antwoord = await fetch(url);
+  if (!antwoord.ok) throw new Error(`HTTP ${antwoord.status}`);
+  return antwoord.json();
+}
+
+// Een extra script laden (alleen als het nodig is, zoals GeoTIFF voor de hitte)
+function laadScript(src) {
+  return new Promise((klaar, mis) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = klaar; s.onerror = () => mis(new Error('script niet te laden'));
+    document.head.appendChild(s);
+  });
+}
+
+
+// #####################################################################
+//  3. GEGEVENS OPHALEN
+//     zuid-holland.json           cijfers van alle buurten, gemeenten, grenzen en wijknamen
+//     gemeenten/GMxxxx.json       per gemeente de vormen van de buurten en de isochronen
+//     woningen/GMxxxx.bin         per gemeente de woningen (alleen intern, niet online)
+// #####################################################################
+
+const DATA = {
+  map: null,                 // de plek waar zuid-holland.json is gevonden
+  zh: null,                  // zuid-holland.json
+  openbaar: false,           // true = openbare versie zonder de 3 en de 30
+  gemeenten: new Map(),      // gemeentecode -> gemeentebestand
+  woningen: new Map(),       // gemeentecode -> woningen (of null als ze er niet zijn)
+};
+
+// De plekken om te proberen: eerst waar zuid-holland.json stond
+const plekken = () => [...new Set([DATA.map, ...DATA_MAPPEN].filter(Boolean))];
+
+async function laadZuidHolland() {
+  for (const map of DATA_MAPPEN) {
+    try {
+      DATA.zh = await haalJson(map + 'zuid-holland.json');
+      DATA.map = map;
+      DATA.openbaar = !!DATA.zh.metadata?.openbare_versie;
+      return;
+    } catch (e) { /* volgende plek */ }
+  }
+  throw new Error('De gegevens van het dashboard zijn niet gevonden. Controleer de internetverbinding en probeer het opnieuw (Ctrl + F5).');
+}
+
+async function laadGemeente(code) {
+  if (DATA.gemeenten.has(code)) return DATA.gemeenten.get(code);
+  for (const map of plekken()) {
+    try {
+      const g = await haalJson(`${map}gemeenten/${code}.json`);
+      DATA.gemeenten.set(code, g);
+      return g;
+    } catch (e) { /* volgende plek */ }
+  }
+  throw new Error(`De gegevens van deze gemeente zijn niet gevonden (gemeenten/${code}.json).`);
+}
+
+// Woningen per gemeente (binair): aantal panden, dan per pand x, y (RD), afstand tot groen vanaf 300 m² en
+// vanaf 1 ha (meter, 65535 = geen route), bomen in zicht, boomkroon (%, 255 = onbekend) en aantal woningen
+async function laadWoningen(code) {
+  if (DATA.woningen.has(code)) return DATA.woningen.get(code);
+  let uit = null;
+  if (!DATA.openbaar) {
+    for (const map of plekken()) {
+      try {
+        const antwoord = await fetch(`${map}woningen/${code}.bin`);
+        if (!antwoord.ok) continue;
+        const buf = await antwoord.arrayBuffer();
+        const n = new DataView(buf).getUint32(0, true);
+        if (buf.byteLength < 4 + 16 * n) continue;
+        let o = 4;
+        const x = new Float32Array(buf, o, n); o += 4 * n;
+        const y = new Float32Array(buf, o, n); o += 4 * n;
+        const afstand03 = new Uint16Array(buf, o, n); o += 2 * n;
+        const afstand1 = new Uint16Array(buf, o, n); o += 2 * n;
+        const bomen = new Uint8Array(buf, o, n); o += n;
+        const kroon = new Uint8Array(buf, o, n); o += n;
+        const woningen = new Uint16Array(buf, o, n);
+        uit = { n, x, y, afstand: { '03': afstand03, '1': afstand1 }, bomen, kroon, woningen };
+        break;
+      } catch (e) { /* volgende plek */ }
+    }
+  }
+  DATA.woningen.set(code, uit);
+  return uit;
+}
+
+
+// #####################################################################
+//  4. DE 3-30-300-REGEL REKENEN
+//     Per buurt staan vooraf berekende verdelingen in de gegevens:
+//       bomen_hist[k]          aantal woningen met k bomen in zicht (laatste klasse: k of meer)
+//       kroon500_hist[k]       aantal woningen met k tot k+1 procent boomkroon binnen 500 m
+//       park_net_hist_03 / _1  aantal woningen per 10 m looproute tot groen vanaf 300 m² of 1 ha
+//     Met de normen volgt daaruit het aandeel woningen dat voldoet.
+// #####################################################################
+
+const STAND = {
+  norm: { ...NORM_STANDAARD },
+  groenVanaf: GROEN_VANAF_STANDAARD,
+  kleurOp: 'totaal',         // 'totaal', 'bomen', 'kroon', 'park' of 'hitte'
+  gemeente: null, wijk: null, buurt: null,
+  buurten: [],               // de buurten van de gekozen gemeente (GeoJSON-features)
+  uitkomst: new Map(),       // buurtcode -> uitkomst
+  tab: 'regel',
+  woning: null,
+};
+
+const som = lijst => lijst.reduce((s, n) => s + n, 0);
+
+function rekenBuurt(p) {
+  const r = { pct3: null, pct30: null, pct300: null, totaal: null };
+  const n = STAND.norm;
+
+  // 3: woningen met minstens de norm aan bomen in zicht
+  if (Array.isArray(p.bomen_hist) && som(p.bomen_hist) > 0) {
+    const vanaf = Math.min(Math.max(0, Math.round(n.bomen)), p.bomen_hist.length - 1);
+    r.woningen3 = som(p.bomen_hist);
+    r.voldoen3 = som(p.bomen_hist.slice(vanaf));
+    r.pct3 = r.voldoen3 / r.woningen3 * 100;
+  }
+  // 30: woningen met minstens de norm aan boomkroon binnen 500 m
+  if (Array.isArray(p.kroon500_hist) && som(p.kroon500_hist) > 0) {
+    r.woningen30 = som(p.kroon500_hist);
+    r.voldoen30 = som(p.kroon500_hist.slice(Math.max(0, Math.round(n.kroon))));
+    r.pct30 = r.voldoen30 / r.woningen30 * 100;
+  }
+  // 300: woningen binnen de norm (looproute, stappen van 10 m) van het groen dat meetelt
+  const hist = p['park_net_hist_' + STAND.groenVanaf];
+  if (Array.isArray(hist) && som(hist) > 0) {
+    const k = Math.min(hist.length - 1, Math.round(n.park / 10));
+    r.woningen300 = som(hist);
+    r.pct300 = som(hist.slice(0, k)) / r.woningen300 * 100;
+    r.afstand300 = p['park_net_gem_m_' + STAND.groenVanaf] ?? null;
+  }
+  // Groenscore: het gemiddelde van de onderdelen die er zijn (niet in de openbare versie)
+  const delen = [r.pct3, r.pct30, r.pct300].filter(v => v != null);
+  if (!DATA.openbaar && delen.length) r.totaal = som(delen) / delen.length;
+  return r;
+}
+
+function rekenAlles() {
+  STAND.uitkomst = new Map(STAND.buurten.map(f => [f.properties.buurtcode, rekenBuurt(f.properties)]));
+}
+
+// Cijfers van een gebied (gemeente of wijk): woningen tellen voor de 3, de 30 en de 300,
+// inwoners voor de groenscore (zoals in de volledige dashboards)
+function rekenGebied(buurten) {
+  const s = { buurten: buurten.length, inwoners: 0, woningen: 0, w3: 0, v3: 0, w30: 0, v30: 0, g300: 0, ok300: 0, tSom: 0, tGew: 0 };
+  for (const f of buurten) {
+    const p = f.properties, r = STAND.uitkomst.get(p.buurtcode) || {};
+    s.inwoners += p.inwoners || 0;
+    s.woningen += p.woningen || 0;
+    if (r.woningen3) { s.w3 += r.woningen3; s.v3 += r.voldoen3; }
+    if (r.woningen30) { s.w30 += r.woningen30; s.v30 += r.voldoen30; }
+    if (r.pct300 != null && r.afstand300 != null) {
+      const g = r.woningen300 || p.inwoners || 1;
+      s.g300 += g; s.ok300 += g * r.pct300 / 100;
+    }
+    if (r.totaal != null) { const g = p.inwoners || 1; s.tSom += r.totaal * g; s.tGew += g; }
+  }
+  s.pct3 = s.w3 ? s.v3 / s.w3 * 100 : null;
+  s.pct30 = s.w30 ? s.v30 / s.w30 * 100 : null;
+  s.pct300 = s.g300 ? s.ok300 / s.g300 * 100 : null;
+  s.totaal = s.tGew ? s.tSom / s.tGew : null;
+  return s;
+}
+
+// De waarde (0 tot 1) die de kleur van een buurt bepaalt
+function kleurWaarde(p) {
+  const r = STAND.uitkomst.get(p.buurtcode) || {};
+  if (STAND.kleurOp === 'hitte') return p.uhi == null ? null : 1 - p.uhi / HITTE_SCHAAL;
+  const v = { totaal: r.totaal, bomen: r.pct3, kroon: r.pct30, park: r.pct300 }[STAND.kleurOp];
+  return v == null ? null : v / 100;
+}
+
+
+// #####################################################################
+//  5. DE 3D-KAART (zoals in het voorbeeldscript)
+// #####################################################################
+
+const viewer = new Cesium.Viewer('kaart', {
+  baseLayer: false, baseLayerPicker: false, geocoder: false, timeline: false, animation: false,
+  navigationHelpButton: false, homeButton: false, sceneModePicker: false, fullscreenButton: false,
+  infoBox: false, selectionIndicator: false,
+  terrain: new Cesium.Terrain(Cesium.CesiumTerrainProvider.fromUrl(TERREIN_URL, { requestVertexNormals: false })),
+});
+viewer.scene.globe.depthTestAgainstTerrain = true;     // gebouwen achter een dijk blijven verborgen
+viewer.scene.globe.enableLighting = false;             // overal even licht
+
+// Achtergrondkaarten
+const lagen = KAARTLAGEN.map(l => {
+  const laag = viewer.imageryLayers.addImageryProvider(l.maak());
+  laag.show = l.aan;
+  return { ...l, laag };
+});
+
+// De gebouwen in 3D (3D BAG, lod22)
+let gebouwen = null;
+Cesium.Cesium3DTileset.fromUrl(GEBOUWEN_3D_URL, { maximumScreenSpaceError: 24, cacheBytes: 256 * 1024 * 1024 })
+  .then(ts => {
+    gebouwen = ts;
+    ts.style = new Cesium.Cesium3DTileStyle({ color: "color('#f4f1ea')" });
+    viewer.scene.primitives.add(ts);
+    tekenLagenLijst();
+  })
+  .catch(e => console.warn('3D BAG niet te laden:', e.message));
+
+// Lijst met vinkjes voor de kaartlagen
+function tekenLagenLijst() {
+  const rijen = [
+    ['Buurten (kleur)', buurtLaag.show, aan => { buurtLaag.show = aan; randLaag.show = aan; }],
+    ...(gebouwen ? [['3D-gebouwen (3D BAG)', gebouwen.show, aan => { gebouwen.show = aan; }]] : []),
+    ...lagen.map(l => [l.naam, l.laag.show, aan => { l.laag.show = aan; }]),
+  ];
+  $('lagenLijst').innerHTML = rijen.map(([naam, aan], i) =>
+    `<label><input type="checkbox" data-i="${i}" ${aan ? 'checked' : ''}> ${esc(naam)}</label>`).join('');
+  $('lagenLijst').querySelectorAll('input').forEach(v => v.addEventListener('change', () => rijen[v.dataset.i][2](v.checked)));
+}
+
+// Camera naar een gebied: schuin van boven, zodat de gebouwen in 3D te zien zijn
+function vliegNaar([w, z, o, n], schuin = true) {
+  const punten = [[w, z], [o, z], [w, n], [o, n]].map(([x, y]) => Cesium.Cartesian3.fromDegrees(x, y, 0));
+  const bol = Cesium.BoundingSphere.fromPoints(punten);
+  viewer.camera.flyToBoundingSphere(bol, {
+    duration: 1.4,
+    offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(schuin ? -50 : -89), Math.max(600, bol.radius * 2.6)),
+  });
+}
+
+
+// #####################################################################
+//  6. BUURTEN OP DE KAART EN DE LEGENDA
+// #####################################################################
+
+const buurtLaag = new Cesium.CustomDataSource('buurten');
+const randLaag = new Cesium.CustomDataSource('randen');
+const woningLaag = new Cesium.CustomDataSource('woning');
+viewer.dataSources.add(buurtLaag);
+viewer.dataSources.add(randLaag);
+viewer.dataSources.add(woningLaag);
+
+// Alle buurten van de gemeente als vlakken op het terrein, met een rand
+function tekenBuurten() {
+  buurtLaag.entities.removeAll();
+  randLaag.entities.removeAll();
+  for (const f of STAND.buurten) {
+    for (const vlak of vlakkenVan(f.geometry)) {
+      const ring = r => Cesium.Cartesian3.fromDegreesArray(r.flat());
+      const e = buurtLaag.entities.add({
+        polygon: {
+          hierarchy: new Cesium.PolygonHierarchy(ring(vlak[0]), vlak.slice(1).map(g => new Cesium.PolygonHierarchy(ring(g)))),
+          classificationType: Cesium.ClassificationType.TERRAIN,
+        },
+      });
+      e.buurtcode = f.properties.buurtcode;
+      const rand = randLaag.entities.add({
+        polyline: { positions: ring(vlak[0]), clampToGround: true, width: 1.5, material: Cesium.Color.WHITE.withAlpha(0.8) },
+      });
+      rand.buurtcode = f.properties.buurtcode;
+    }
+  }
+  kleurBuurten();
+}
+
+// Kleur per buurt; buurten buiten de gekozen wijk worden lichter, de gekozen buurt krijgt een blauwe rand
+function kleurBuurten() {
+  const perCode = new Map(STAND.buurten.map(f => [f.properties.buurtcode, f.properties]));
+  for (const e of buurtLaag.entities.values) {
+    const p = perCode.get(e.buurtcode);
+    const inWijk = !STAND.wijk || p.wijkcode === STAND.wijk;
+    const kleur = Cesium.Color.fromCssColorString(kleurVan(kleurWaarde(p)));
+    e.polygon.material = kleur.withAlpha(inWijk ? DOORZICHTIG : 0.15);
+  }
+  for (const e of randLaag.entities.values) {
+    if (!e.buurtcode) continue;                          // de gemeentegrens blijft oranje
+    const gekozen = e.buurtcode === STAND.buurt;
+    e.polyline.width = gekozen ? 4 : 1.5;
+    e.polyline.material = gekozen ? Cesium.Color.fromCssColorString('#1a56c4') : Cesium.Color.WHITE.withAlpha(0.8);
+  }
+  tekenLegenda();
+}
+
+function tekenLegenda() {
+  const n = STAND.norm, hitte = STAND.kleurOp === 'hitte';
+  const groen = STAND.groenVanaf === '1' ? 'een park vanaf 1 ha' : 'groen vanaf 300 m²';
+  $('legendaTitel').textContent = {
+    totaal: 'Groenscore van 0 tot 100 (3 + 30 + 300)',
+    bomen: `De 3: woningen met minstens ${n.bomen} bomen in zicht`,
+    kroon: `De 30: woningen met minstens ${n.kroon}% boomkroon binnen 500 m`,
+    park: `De 300: woningen binnen ${n.park} m lopen van ${groen}`,
+    hitte: 'Hitte-eiland: hoeveel °C warmer dan het buitengebied (RIVM)',
+  }[STAND.kleurOp];
+  const labels = hitte
+    ? ['≥ 1,6', '1,4–1,6', '1,1–1,4', '0,9–1,1', '0,6–0,9', '0,4–0,6', '< 0,4']
+    : ['< 35', '35–45', '45–55', '55–65', '65–75', '75–85', '≥ 85'];
+  $('legendaKlassen').innerHTML = KLASSE_KLEUREN.map((k, i) => `<span><i style="background:${k}"></i>${labels[i]}</span>`).join('')
+    + `<span><i style="background:${KLEUR_GEEN}"></i>geen</span>`;
+  $('legendaExtra').textContent = hitte ? 'rood = warm, groen = koel'
+    : (STAND.kleurOp === 'totaal' ? '' : 'procent van de woningen, ') + 'rood = weinig groen, donkergroen = veel groen';
+  if (DATA.openbaar) $('legendaExtra').textContent += '. Openbare versie: alleen de 300, zonder de 3 en de 30.';
+}
+
+
+// #####################################################################
+//  7. GEMEENTE, WIJK EN BUURT KIEZEN
+// #####################################################################
+
+const gemeenteNaam = code => DATA.zh.gemeenten.find(g => g.code === code)?.naam || code;
+const wijkNaam = code => (DATA.zh.wijken[STAND.gemeente] || []).find(([c]) => c === code)?.[1] || code;
+const buurtVan = code => STAND.buurten.find(f => f.properties.buurtcode === code);
+
+// De keuzelijsten bovenin vullen
+function vulKeuzes() {
+  const gemeenten = [...DATA.zh.gemeenten].sort((a, b) => a.naam.localeCompare(b.naam, 'nl'));
+  $('kiesGemeente').innerHTML = gemeenten.map(g => `<option value="${g.code}">${esc(g.naam)}</option>`).join('');
+  $('kiesGemeente').value = STAND.gemeente || '';
+  const wijken = DATA.zh.wijken[STAND.gemeente] || [];
+  $('kiesWijk').innerHTML = '<option value="">Alle wijken</option>'
+    + wijken.map(([c, naam]) => `<option value="${c}">${esc(naam)}</option>`).join('');
+  $('kiesWijk').value = STAND.wijk || '';
+  const buurten = STAND.buurten.filter(f => !STAND.wijk || f.properties.wijkcode === STAND.wijk)
+    .map(f => f.properties).sort((a, b) => a.buurtnaam.localeCompare(b.buurtnaam, 'nl'));
+  $('kiesBuurt').innerHTML = '<option value="">Alle buurten</option>'
+    + buurten.map(p => `<option value="${p.buurtcode}">${esc(p.buurtnaam)}</option>`).join('');
+  $('kiesBuurt').value = STAND.buurt || '';
+}
+
+let kiesNummer = 0;                   // voorkomt dat een trage oude keuze een nieuwere overschrijft
+async function kiesGemeente(code, { vliegen = true } = {}) {
+  const nr = ++kiesNummer;
+  STAND.gemeente = code; STAND.wijk = null; STAND.buurt = null;
+  wisWoning();
+  $('inhoud').innerHTML = `<p>Gegevens van ${esc(gemeenteNaam(code))} ophalen…</p>`;
+  try {
+    const g = await laadGemeente(code);
+    if (nr !== kiesNummer) return;
+    STAND.buurten = DATA.zh.buurten
+      .filter(f => f.properties.gemeentecode === code && g.buurten[f.properties.buurtcode])
+      .map(f => ({ type: 'Feature', properties: f.properties, geometry: g.buurten[f.properties.buurtcode] }));
+  } catch (e) {
+    STAND.buurten = [];
+    $('inhoud').innerHTML = `<div class="fout">${esc(e.message)}</div>`;
+    return;
+  }
+  rekenAlles();
+  vulKeuzes();
+  tekenBuurten();
+  tekenGemeenteGrens();
+  if (vliegen) vliegNaar(rechthoek(STAND.buurten.map(f => f.geometry)));
+  toonDashboard();
+  hitteVoorGemeente(code, nr);         // op de achtergrond (deel 9)
+}
+
+function kiesWijk(code) {
+  STAND.wijk = code || null; STAND.buurt = null;
+  wisWoning();
+  vulKeuzes(); kleurBuurten(); toonDashboard();
+  const deel = STAND.buurten.filter(f => !STAND.wijk || f.properties.wijkcode === STAND.wijk);
+  if (deel.length) vliegNaar(rechthoek(deel.map(f => f.geometry)));
+}
+
+function kiesBuurt(code, { vliegen = true } = {}) {
+  const f = buurtVan(code);
+  STAND.buurt = f ? code : null;
+  if (f && STAND.wijk && f.properties.wijkcode !== STAND.wijk) STAND.wijk = f.properties.wijkcode;
+  wisWoning();
+  vulKeuzes(); kleurBuurten(); toonDashboard();
+  if (f && vliegen) vliegNaar(rechthoek([f.geometry]));
+  else if (!f) vliegNaar(rechthoek(STAND.buurten.filter(b => !STAND.wijk || b.properties.wijkcode === STAND.wijk).map(b => b.geometry)));
+}
+
+// De grens van de gekozen gemeente als oranje lijn
+let grensLijnen = [];
+function tekenGemeenteGrens() {
+  grensLijnen.forEach(e => randLaag.entities.remove(e));
+  const grens = DATA.zh.grenzen.find(f => f.properties.statcode === STAND.gemeente);
+  grensLijnen = vlakkenVan(grens?.geometry).map(vlak => randLaag.entities.add({
+    polyline: { positions: Cesium.Cartesian3.fromDegreesArray(vlak[0].flat()), clampToGround: true, width: 3,
+                material: Cesium.Color.fromCssColorString('#f07c00') },
+  }));
+}
+
+// In welke gemeente ligt een punt? (met de gemeentegrenzen)
+function gemeenteVanPunt(lon, lat) {
+  const codes = new Set(DATA.zh.gemeenten.map(g => g.code));
+  return DATA.zh.grenzen.find(f => codes.has(f.properties.statcode) && f.geometry && binnenVlak([lon, lat], f.geometry))
+    ?.properties.statcode || null;
+}
+
+// Klikken op de kaart: een gebouw = woning, de grond = buurt (of een andere gemeente)
+new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas).setInputAction(async klik => {
+  const geraakt = viewer.scene.pick(klik.position);
+  const plek = viewer.scene.pickPosition(klik.position);
+  if (geraakt instanceof Cesium.Cesium3DTileFeature && plek) {
+    const c = Cesium.Cartographic.fromCartesian(plek);
+    return woningAnalyse(Cesium.Math.toDegrees(c.longitude), Cesium.Math.toDegrees(c.latitude));
+  }
+  if (geraakt?.id?.buurtcode) return kiesBuurt(geraakt.id.buurtcode, { vliegen: false });
+  if (plek) {
+    const c = Cesium.Cartographic.fromCartesian(plek);
+    const code = gemeenteVanPunt(Cesium.Math.toDegrees(c.longitude), Cesium.Math.toDegrees(c.latitude));
+    if (code && code !== STAND.gemeente) kiesGemeente(code);
+  }
+}, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+$('kiesGemeente').addEventListener('change', e => kiesGemeente(e.target.value));
+$('kiesWijk').addEventListener('change', e => kiesWijk(e.target.value));
+$('kiesBuurt').addEventListener('change', e => kiesBuurt(e.target.value));
+
+
+// #####################################################################
+//  8. HET DASHBOARD VULLEN
+// #####################################################################
+
+$('tabs').addEventListener('click', e => {
+  const knop = e.target.closest('[data-tab]');
+  if (!knop) return;
+  STAND.tab = knop.dataset.tab;
+  $('tabs').querySelectorAll('[data-tab]').forEach(k => k.setAttribute('aria-selected', String(k === knop)));
+  toonDashboard();
+});
+
+function toonDashboard() {
+  if (!STAND.gemeente || !DATA.zh) return;
+  let html = DATA.openbaar
+    ? '<div class="melding"><strong>Openbare versie.</strong> De 3 en de 30 zitten hier niet in, omdat ze uit bronnen komen die '
+      + 'niet openbaar zijn. Je ziet alleen de 300 en er is geen groenscore. De volledige cijfers staan in het dashboard op de '
+      + 'server van de provincie.</div>'
+    : '';
+  html += STAND.tab === 'hitte' ? hitteHtml() : (STAND.woning ? woningHtml() : gebiedHtml());
+  $('inhoud').innerHTML = html;
+}
+
+// Kop van het gebied dat je bekijkt
+function kopHtml() {
+  if (STAND.buurt) {
+    const p = buurtVan(STAND.buurt).properties;
+    return `<div class="soort">Buurt</div><h2 class="gebied">${esc(p.buurtnaam)}</h2>
+      <div class="klein">${esc(wijkNaam(p.wijkcode))} · ${esc(gemeenteNaam(STAND.gemeente))}</div>`;
+  }
+  if (STAND.wijk) return `<div class="soort">Wijk</div><h2 class="gebied">${esc(wijkNaam(STAND.wijk))}</h2>
+      <div class="klein">gemeente ${esc(gemeenteNaam(STAND.gemeente))}</div>`;
+  return `<div class="soort">Gemeente</div><h2 class="gebied">${esc(gemeenteNaam(STAND.gemeente))}</h2>`;
+}
+
+// De buurten waar de cijfers over gaan
+const gebiedBuurten = () => STAND.buurt ? [buurtVan(STAND.buurt)]
+  : STAND.buurten.filter(f => !STAND.wijk || f.properties.wijkcode === STAND.wijk);
+
+// Eén onderdeel (3, 30 of 300) met een balkje
+function onderdeelHtml(nr, tekst, waarde) {
+  const t = waarde == null ? null : waarde / 100;
+  return `<div class="onderdeel"><span class="nr" style="background:${kleurVan(t)}">${nr}</span><div>
+      <div>${tekst}</div>
+      <div class="balk"><i style="width:${waarde ?? 0}%;background:${kleurVan(t)}"></i></div>
+      <div><strong>${waarde == null ? 'geen gegevens' : pct(waarde) + ' van de woningen voldoet'}</strong></div></div></div>`;
+}
+
+function gebiedHtml() {
+  const buurten = gebiedBuurten();
+  const s = rekenGebied(buurten), n = STAND.norm;
+  const groen = STAND.groenVanaf === '1' ? 'een groen park vanaf 1 ha' : 'groen vanaf 300 m²';
+  let html = kopHtml();
+  html += `<div class="klein">${getal(s.inwoners)} inwoners · ${getal(s.woningen)} woningen${buurten.length > 1 ? ` · ${buurten.length} buurten` : ''}</div>`;
+  if (!DATA.openbaar) {
+    html += `<div class="score"><span class="getal" style="color:${kleurVan(s.totaal == null ? null : s.totaal / 100)}">
+        ${s.totaal == null ? '–' : getal(s.totaal)}</span><div><strong>Groenscore</strong> van 100<br>
+        <span class="klein">gemiddelde van de 3, de 30 en de 300</span></div></div>`;
+  }
+  html += onderdeelHtml('3', `Minstens ${n.bomen} bomen in zicht vanuit de woning`, s.pct3);
+  html += onderdeelHtml('30', `Minstens ${n.kroon}% boomkroon binnen 500 m van de woning`, s.pct30);
+  html += onderdeelHtml('300', `Binnen ${n.park} m lopen van ${groen}`, s.pct300);
+
+  // De buurten met de laagste score (in de openbare versie: de laagste 300)
+  if (!STAND.buurt) {
+    const veld = DATA.openbaar ? 'pct300' : 'totaal';
+    const laagste = buurten.map(f => ({ p: f.properties, v: STAND.uitkomst.get(f.properties.buurtcode)?.[veld] }))
+      .filter(x => x.v != null && (x.p.inwoners || 0) > 0).sort((a, b) => a.v - b.v).slice(0, 6);
+    html += `<h3>Buurten met de laagste ${DATA.openbaar ? '300' : 'groenscore'}</h3><table class="lijst">${laagste.map(x =>
+      `<tr><td><button class="linkknop" data-buurt="${x.p.buurtcode}">${esc(x.p.buurtnaam)}</button></td>
+       <td class="r"><span class="stip" style="background:${kleurVan(x.v / 100)}"></span>${DATA.openbaar ? pct(x.v) : getal(x.v)}</td></tr>`).join('')}</table>`;
+  }
+  return html + instellingenHtml();
+}
+
+// Normen, groen vanaf en de kleur van de kaart
+function instellingenHtml() {
+  const n = STAND.norm;
+  const kleuren = DATA.openbaar
+    ? [['park', 'De 300'], ['hitte', 'Hitte-eiland']]
+    : [['totaal', 'Groenscore'], ['bomen', 'De 3'], ['kroon', 'De 30'], ['park', 'De 300'], ['hitte', 'Hitte-eiland']];
+  return `<details id="instellingen" ${instellingenOpen ? 'open' : ''}><summary>Instellingen</summary>
+    <div class="instelling"><label for="normBomen">Bomen in zicht (de 3)</label>
+      <input id="normBomen" type="number" min="1" max="10" step="1" value="${n.bomen}"></div>
+    <div class="instelling"><label for="normKroon">Boomkroon in % (de 30)</label>
+      <input id="normKroon" type="number" min="5" max="60" step="5" value="${n.kroon}"></div>
+    <div class="instelling"><label for="normPark">Loopafstand in m (de 300)</label>
+      <input id="normPark" type="number" min="100" max="1000" step="50" value="${n.park}"></div>
+    <div class="instelling"><label for="groenVanaf">Groen vanaf</label>
+      <select id="groenVanaf"><option value="1">park vanaf 1 ha</option><option value="03">groen vanaf 300 m²</option></select></div>
+    <div class="instelling"><label for="kleurOp">Kaart kleuren op</label>
+      <select id="kleurOp">${kleuren.map(([w, t]) => `<option value="${w}">${t}</option>`).join('')}</select></div>
+    <p><button class="knop" id="standaard">Terug naar de standaard</button></p>
+    <p class="klein">Welke norm een gemeente aanhoudt, is een beleidskeuze. De standaard is de 3-30-300-regel.</p></details>`;
+}
+let instellingenOpen = false;
+
+// Klikken en wijzigen in het dashboard
+$('inhoud').addEventListener('click', e => {
+  const b = e.target.closest('[data-buurt]');
+  if (b) kiesBuurt(b.dataset.buurt);
+  if (e.target.id === 'standaard') {
+    STAND.norm = { ...NORM_STANDAARD }; STAND.groenVanaf = GROEN_VANAF_STANDAARD;
+    STAND.kleurOp = DATA.openbaar ? 'park' : 'totaal';
+    rekenAlles(); kleurBuurten(); toonDashboard();
+  }
+  if (e.target.id === 'hitteKleur') {
+    STAND.kleurOp = STAND.kleurOp === 'hitte' ? (DATA.openbaar ? 'park' : 'totaal') : 'hitte';
+    kleurBuurten(); toonDashboard();
+  }
+});
+$('inhoud').addEventListener('toggle', e => { if (e.target.id === 'instellingen') instellingenOpen = e.target.open; }, true);
+$('inhoud').addEventListener('change', e => {
+  const v = Number(e.target.value);
+  if (e.target.id === 'normBomen' && v > 0) STAND.norm.bomen = v;
+  else if (e.target.id === 'normKroon' && v > 0) STAND.norm.kroon = v;
+  else if (e.target.id === 'normPark' && v > 0) STAND.norm.park = v;
+  else if (e.target.id === 'groenVanaf') STAND.groenVanaf = e.target.value;
+  else if (e.target.id === 'kleurOp') STAND.kleurOp = e.target.value;
+  else return;
+  rekenAlles();
+  if (STAND.woning) beoordeelWoning(STAND.woning);
+  kleurBuurten();
+  toonDashboard();
+});
+// Na het vullen de keuzes in de lijsten goed zetten
+new MutationObserver(() => {
+  if ($('groenVanaf')) $('groenVanaf').value = STAND.groenVanaf;
+  if ($('kleurOp')) $('kleurOp').value = STAND.kleurOp;
+}).observe($('inhoud'), { childList: true });
+
+
+// #####################################################################
+//  9. HITTESTRESS (RIVM)
+//     Per buurt het gemiddelde hitte-eilandeffect: hoeveel °C het er
+//     warmer is dan in het buitengebied. Uit de kaart van de Atlas
+//     Natuurlijk Kapitaal (RIVM, WCS), in cellen van HITTE_CEL_M.
+// #####################################################################
+
+const HITTE = { status: '', fout: '', klaar: new Set() };
+
+const hitteKlasse = v => (v >= HITTE_GRENZEN.zeer ? 'zeer sterk' : v >= HITTE_GRENZEN.sterk ? 'sterk'
+  : v >= HITTE_GRENZEN.matig ? 'matig' : 'weinig');
+
+// Een vlak in RD inkleuren in een raster (voor het gemiddelde per buurt)
+function vulVlak(ids, id, ringen, w, n, cel, W, H) {
+  let laag = Infinity, hoog = -Infinity;
+  for (const p of ringen[0]) { if (p[1] < laag) laag = p[1]; if (p[1] > hoog) hoog = p[1]; }
+  const y0 = Math.max(0, Math.floor((n - hoog) / cel - 0.5)), y1 = Math.min(H - 1, Math.ceil((n - laag) / cel - 0.5));
+  for (let y = y0; y <= y1; y++) {
+    const yc = n - (y + 0.5) * cel, xs = [];
+    for (const ring of ringen) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i], [xj, yj] = ring[j];
+        if ((yi > yc) !== (yj > yc)) xs.push(xi + (yc - yi) * (xj - xi) / (yj - yi));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const a = Math.max(0, Math.ceil((xs[k] - w) / cel - 0.5)), b = Math.min(W - 1, Math.floor((xs[k + 1] - w) / cel - 0.5));
+      for (let x = a; x <= b; x++) ids[y * W + x] = id;
+    }
+  }
+}
+
+async function hitteVoorGemeente(code, nr) {
+  if (HITTE.klaar.has(code)) return;
+  HITTE.status = 'bezig'; HITTE.fout = '';
+  if (STAND.tab === 'hitte') toonDashboard();
+  try {
+    if (!window.GeoTIFF) await laadScript(GEOTIFF_JS);
+    const buurten = STAND.buurten;
+    const rd = buurten.map(f => vlakkenVan(f.geometry).map(v => v.map(r => r.map(([x, y]) => naarRD(x, y)))));
+    let [w, z, o, n] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const vl of rd) for (const v of vl) for (const [x, y] of v[0]) { w = Math.min(w, x); o = Math.max(o, x); z = Math.min(z, y); n = Math.max(n, y); }
+    const cel = HITTE_CEL_M;
+    w = Math.floor(w / cel) * cel; z = Math.floor(z / cel) * cel; o = Math.ceil(o / cel) * cel; n = Math.ceil(n / cel) * cel;
+    const W = (o - w) / cel, H = (n - z) / cel;
+    const url = RIVM_WCS + '?' + new URLSearchParams({ service: 'WCS', version: '1.0.0', request: 'GetCoverage',
+      coverage: 'ank:' + HITTE_LAAG, crs: 'EPSG:28992', bbox: [w, z, o, n].join(','), width: W, height: H, format: 'GeoTIFF' });
+    const antwoord = await fetch(url);
+    if (!antwoord.ok) throw new Error(`HTTP ${antwoord.status}`);
+    const beeld = await (await GeoTIFF.fromArrayBuffer(await antwoord.arrayBuffer())).getImage();
+    const [band] = await beeld.readRasters();
+    const iw = beeld.getWidth(), ih = beeld.getHeight();
+    const ids = new Int32Array(W * H);
+    rd.forEach((vl, i) => vl.forEach(v => vulVlak(ids, i + 1, v, w, n, cel, W, H)));
+    const totaal = new Float64Array(buurten.length + 1), aantal = new Float64Array(buurten.length + 1);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const id = ids[y * W + x];
+      const v = band[Math.min(ih - 1, Math.floor(y * ih / H)) * iw + Math.min(iw - 1, Math.floor(x * iw / W))];
+      if (id && isFinite(v) && v > -10 && v < 15) { totaal[id] += v; aantal[id]++; }
+    }
+    if (nr !== kiesNummer) return;
+    buurten.forEach((f, i) => { f.properties.uhi = aantal[i + 1] ? Math.round(totaal[i + 1] / aantal[i + 1] * 100) / 100 : null; });
+    HITTE.klaar.add(code);
+    HITTE.status = 'ok';
+  } catch (e) {
+    if (nr !== kiesNummer) return;
+    HITTE.status = 'fout'; HITTE.fout = e.message;
+  }
+  if (STAND.kleurOp === 'hitte') kleurBuurten();
+  if (STAND.tab === 'hitte') toonDashboard();
+}
+
+// Het gemiddelde hitte-eiland van een groep buurten, gewogen naar inwoners
+function hitteGemiddeld(buurten) {
+  let s = 0, g = 0;
+  for (const f of buurten) if (f.properties.uhi != null) { const i = f.properties.inwoners || 1; s += f.properties.uhi * i; g += i; }
+  return g ? s / g : null;
+}
+
+function hitteHtml() {
+  let html = kopHtml();
+  html += '<p class="klein">Het hitte-eilandeffect is hoeveel graden het op een zomerse dag gemiddeld warmer is dan in het '
+    + 'buitengebied (RIVM, Atlas Natuurlijk Kapitaal). Groen en water koelen de stad af.</p>';
+  if (HITTE.status === 'bezig') return html + '<p>De hittegegevens worden opgehaald bij het RIVM…</p>';
+  if (HITTE.status === 'fout') return html + `<div class="fout">De hittegegevens zijn nu niet op te halen (${esc(HITTE.fout)}).</div>`;
+  const buurten = gebiedBuurten(), gem = hitteGemiddeld(STAND.buurten);
+  const knop = `<p><button class="knop" id="hitteKleur">${STAND.kleurOp === 'hitte' ? 'Kaart terug naar de 3-30-300' : 'Buurten kleuren op hitte'}</button></p>`;
+  if (STAND.buurt) {
+    const v = buurtVan(STAND.buurt).properties.uhi;
+    if (v == null) return html + '<p>Voor deze buurt is geen hitte-eilandeffect bekend.</p>' + knop;
+    const verschil = gem == null ? null : v - gem;
+    return html + `<div class="score"><span class="getal" style="color:${kleurVan(1 - v / HITTE_SCHAAL)}">${dec(v)} °C</span>
+      <div><strong>${hitteKlasse(v)} hitte-eiland</strong><br><span class="klein">warmer dan het buitengebied</span></div></div>
+      ${verschil == null ? '' : `<p>Deze buurt is <strong>${dec(Math.abs(verschil))} °C ${verschil >= 0 ? 'warmer' : 'koeler'}</strong>
+      dan gemiddeld in ${esc(gemeenteNaam(STAND.gemeente))} (${dec(gem)} °C).</p>`}` + knop;
+  }
+  const gebied = hitteGemiddeld(buurten);
+  const inw = som(buurten.map(f => f.properties.inwoners || 0));
+  const heet = som(buurten.filter(f => (f.properties.uhi ?? 0) >= HITTE_GRENZEN.sterk).map(f => f.properties.inwoners || 0));
+  const warmst = buurten.filter(f => f.properties.uhi != null).sort((a, b) => b.properties.uhi - a.properties.uhi).slice(0, 6);
+  html += `<div class="score"><span class="getal" style="color:${kleurVan(gebied == null ? null : 1 - gebied / HITTE_SCHAAL)}">
+      ${gebied == null ? '–' : dec(gebied) + ' °C'}</span><div><strong>Gemiddeld hitte-eiland</strong><br>
+      <span class="klein">gewogen naar inwoners</span></div></div>
+    <p><strong>${inw ? pct(heet / inw * 100) : '–'}</strong> van de inwoners woont in een buurt met een sterk hitte-eiland
+      (${dec(HITTE_GRENZEN.sterk)} °C of meer).</p>
+    <h3>Warmste buurten</h3><table class="lijst">${warmst.map(f =>
+      `<tr><td><button class="linkknop" data-buurt="${f.properties.buurtcode}">${esc(f.properties.buurtnaam)}</button></td>
+       <td class="r"><span class="stip" style="background:${kleurVan(1 - f.properties.uhi / HITTE_SCHAAL)}"></span>${dec(f.properties.uhi)} °C</td></tr>`).join('')}</table>`;
+  return html + knop + '<p class="klein">Klassen: onder 1,0 °C weinig, 1,0 tot 1,5 °C matig, 1,5 tot 2,0 °C sterk en vanaf 2,0 °C zeer sterk.</p>';
+}
+
+
+// #####################################################################
+//  10. WONING ZOEKEN EN AANKLIKKEN
+//      Het pand komt uit de BAG. De 3, de 30 en de 300 per woning zijn
+//      vooraf berekend (woningen/GMxxxx.bin). In de openbare versie is er
+//      alleen de 300: ligt de woning binnen de isochroon van 5 minuten?
+// #####################################################################
+
+function wisWoning() {
+  STAND.woning = null;
+  woningLaag.entities.removeAll();
+}
+
+// Het BAG-pand op deze plek en het adres van de woning die het dichtst bij ligt
+async function zoekPand(lon, lat) {
+  const d = 0.00025;
+  const panden = (await haalJson(`${BAG_OGC}/pand/items?f=json&limit=50&bbox=${lon - d},${lat - d},${lon + d},${lat + d}`)).features || [];
+  const geschikt = panden.filter(p => p.geometry && !/gesloopt|niet gerealiseerd|ingetrokken/i.test(p.properties.status || ''));
+  const pand = geschikt.find(p => binnenVlak([lon, lat], p.geometry)) || null;
+  if (!pand) return { pand: null, adres: null };
+  const [w, z, o, n] = rechthoek([pand.geometry]);
+  const vbos = (await haalJson(`${BAG_OGC}/verblijfsobject/items?f=json&limit=1000&bbox=${w},${z},${o},${n}`)).features || [];
+  const vanPand = vbos.filter(v => (v.properties['pand.href'] || []).some(h => String(h).endsWith('/' + pand.id)));
+  const afstand = v => (v.geometry.coordinates[0] - lon) ** 2 + (v.geometry.coordinates[1] - lat) ** 2;
+  const woningen = vanPand.filter(v => /woonfunctie/i.test(v.properties.gebruiksdoel || ''));
+  const v = [...(woningen.length ? woningen : vanPand)].sort((a, b) => afstand(a) - afstand(b))[0];
+  const p = v?.properties;
+  const adres = p ? `${p.openbare_ruimte_naam || ''} ${p.huisnummer || ''}${p.huisletter || ''}${p.toevoeging ? '-' + p.toevoeging : ''}, ${p.postcode || ''} ${p.woonplaats_naam || ''}` : null;
+  return { pand, adres, aantal: woningen.length };
+}
+
+// Het vooraf berekende pand: het punt binnen het BAG-pand, of (zonder pand) het dichtstbijzijnde binnen 15 m
+function voorafPand(d, lon, lat, pand) {
+  const [x0, y0] = naarRD(lon, lat);
+  const vlakken = pand ? vlakkenVan(pand.geometry).map(v => v.map(r => r.map(([x, y]) => naarRD(x, y)))) : null;
+  const geo = vlakken ? { type: 'MultiPolygon', coordinates: vlakken } : null;
+  const [w, z, o, n] = geo ? rechthoek([geo]) : [x0 - 15, y0 - 15, x0 + 15, y0 + 15];
+  let beste = -1, bestAfstand = Infinity;
+  for (let i = 0; i < d.n; i++) {
+    const x = d.x[i], y = d.y[i];
+    if (x < w - 0.5 || x > o + 0.5 || y < z - 0.5 || y > n + 0.5) continue;
+    if (geo && !binnenVlak([x, y], geo)) continue;
+    const a = Math.hypot(x - x0, y - y0);
+    if (a < bestAfstand && (geo || a <= 15)) { bestAfstand = a; beste = i; }
+  }
+  return beste;
+}
+
+// Ligt een punt binnen de isochroon van 5 minuten (300 m lopen)? De vlakken staan compact in RD.
+function binnenIsochroon(lon, lat, k) {
+  const iso = DATA.gemeenten.get(STAND.gemeente)?.isochronen?.[k];
+  if (!iso) return null;
+  if (!iso.vlakkenWgs) {
+    iso.vlakkenWgs = iso.vlakken.map(v => v.map(r => {
+      const ring = [];
+      let x = 0, y = 0;
+      for (let i = 0; i < r.length; i += 2) { x += r[i]; y += r[i + 1]; ring.push(naarWgs(x, y)); }
+      ring.push(ring[0]);
+      return ring;
+    }));
+  }
+  return iso.vlakkenWgs.some(v => binnenVlak([lon, lat], { type: 'Polygon', coordinates: v }));
+}
+
+async function woningAnalyse(lon, lat, adres = null) {
+  const code = gemeenteVanPunt(lon, lat);
+  if (!code) return;
+  if (code !== STAND.gemeente) await kiesGemeente(code, { vliegen: false });
+  const buurt = STAND.buurten.find(f => binnenVlak([lon, lat], f.geometry));
+  STAND.buurt = null; STAND.wijk = null;
+  vulKeuzes(); kleurBuurten();
+  const w = { lon, lat, adres, buurt: buurt?.properties || null, status: 'bezig' };
+  STAND.woning = w;
+  tekenWoning(w);
+  toonDashboard();
+  try {
+    const { pand, adres: bagAdres, aantal } = await zoekPand(lon, lat);
+    w.adres = adres || bagAdres;
+    w.aantal = aantal;
+    const d = await laadWoningen(code);
+    const i = d ? voorafPand(d, lon, lat, pand) : -1;
+    if (i >= 0) {
+      w.vooraf = { bomen: d.bomen[i], kroon: d.kroon[i] === 255 ? null : d.kroon[i],
+                   afstand: { '03': d.afstand['03'][i], '1': d.afstand['1'][i] } };
+    }
+  } catch (e) { w.fout = e.message; }
+  if (STAND.woning !== w) return;
+  w.status = 'klaar';
+  beoordeelWoning(w);
+  toonDashboard();
+}
+
+// Voldoet de woning aan de normen? (opnieuw na het wijzigen van een norm)
+function beoordeelWoning(w) {
+  const n = STAND.norm, v = w.vooraf;
+  if (v) {
+    const afstand = v.afstand[STAND.groenVanaf];
+    w.ok3 = v.bomen >= n.bomen;
+    w.ok30 = v.kroon == null ? null : v.kroon >= n.kroon;
+    w.ok300 = afstand === 65535 ? false : afstand <= n.park;
+    w.afstand = afstand === 65535 ? null : afstand;
+  } else {
+    w.ok3 = null; w.ok30 = null;
+    const binnen = binnenIsochroon(w.lon, w.lat, STAND.groenVanaf);
+    w.ok300 = n.park === 300 ? binnen : null;
+  }
+}
+
+function tekenWoning(w) {
+  woningLaag.entities.removeAll();
+  woningLaag.entities.add({
+    position: Cesium.Cartesian3.fromDegrees(w.lon, w.lat),
+    point: { pixelSize: 14, color: Cesium.Color.fromCssColorString('#1a56c4'), outlineColor: Cesium.Color.WHITE, outlineWidth: 3,
+             heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+  });
+}
+
+function woningHtml() {
+  const w = STAND.woning, n = STAND.norm;
+  let html = `<div class="soort">Woning</div><h2 class="gebied">${esc(w.adres || 'Gekozen plek')}</h2>
+    <div class="klein">${w.buurt ? `buurt ${esc(w.buurt.buurtnaam)} · ` : ''}${esc(gemeenteNaam(STAND.gemeente))}</div>`;
+  if (w.status === 'bezig') return html + '<p>De woning wordt opgezocht…</p>';
+  if (w.fout) html += `<div class="fout">De woning is nu niet op te zoeken (${esc(w.fout)}).</div>`;
+  const oordelen = [w.ok3, w.ok30, w.ok300], bekend = oordelen.filter(o => o != null), ja = bekend.filter(Boolean).length;
+  const kleur = !bekend.length ? KLEUR_GEEN : ja === bekend.length ? '#2e7d32' : ja ? '#d17a00' : '#b03719';
+  html += `<div class="oordeel" style="background:${kleur}">${bekend.length
+    ? `Voldoet aan ${ja} van de 3 onderdelen${bekend.length < 3 ? ` (${3 - bekend.length} zonder gegevens)` : ''}`
+    : 'Voor deze plek zijn geen gegevens'}</div>`;
+  const regel = (ok, nr, tekst) => `<div class="onderdeel"><span class="nr" style="background:${ok == null ? KLEUR_GEEN : ok ? '#2e7d32' : '#b03719'}">${nr}</span>
+    <div>${ok == null ? '' : ok ? '<strong>Voldoet.</strong> ' : '<strong>Voldoet niet.</strong> '}${tekst}</div></div>`;
+  const v = w.vooraf, groen = STAND.groenVanaf === '1' ? 'een groen park vanaf 1 ha' : 'groen vanaf 300 m²';
+  const nietOpenbaar = 'Niet in de openbare versie: dit komt uit bronnen die niet openbaar zijn.';
+  const geen = DATA.openbaar ? nietOpenbaar : 'Voor deze plek is dit niet vooraf berekend.';
+  html += regel(w.ok3, '3', v ? `${v.bomen >= 20 ? '20 of meer' : v.bomen} ${v.bomen === 1 ? 'boom' : 'bomen'} in zicht vanaf de beste plek net buiten de gevel (norm ${n.bomen}).` : geen);
+  html += regel(w.ok30, '30', v && v.kroon != null ? `${v.kroon}% boomkroon op het land binnen 500 m (norm ${n.kroon}%).` : geen);
+  html += regel(w.ok300, '300', v
+    ? (w.afstand == null ? `Geen looproute gevonden naar ${groen}.` : `${getal(w.afstand)} m lopen naar ${groen} (norm ${n.park} m).`)
+    : w.ok300 == null ? `Alleen te bepalen bij de norm van 300 m.` : `${w.ok300 ? 'Binnen' : 'Buiten'} 300 m lopen van ${groen} (isochroon van 5 minuten).`);
+  if (w.aantal > 1) html += `<p class="klein">Het pand heeft ${w.aantal} woningen. De uitslag geldt voor het hele pand.</p>`;
+  html += `<p class="klein">Indicatie op basis van open data, vooraf berekend. Lokale gegevens, zoals een bomenregister van de gemeente,
+    kunnen afwijken.</p><p><button class="knop" data-buurt="${w.buurt?.buurtcode || ''}" ${w.buurt ? '' : 'disabled'}>Naar de buurt</button></p>`;
+  return html;
+}
+
+// Zoeken op adres (PDOK Locatieserver), alleen in Zuid-Holland
+let zoekTimer = null, zoekNr = 0;
+$('zoek').addEventListener('input', () => {
+  clearTimeout(zoekTimer);
+  const tekst = $('zoek').value.trim();
+  if (tekst.length < 3) { $('suggesties').hidden = true; return; }
+  zoekTimer = setTimeout(async () => {
+    const nr = ++zoekNr;
+    const p = new URLSearchParams({ q: tekst, rows: '8' });
+    p.append('fq', 'type:adres'); p.append('fq', 'provincienaam:"Zuid-Holland"');
+    try {
+      const docs = (await haalJson(`${LOCATIESERVER}/suggest?${p}`)).response?.docs || [];
+      if (nr !== zoekNr) return;
+      $('suggesties').innerHTML = docs.map(d => `<li role="option" data-id="${esc(d.id)}">${esc(d.weergavenaam)}</li>`).join('')
+        || '<li>Geen adres gevonden</li>';
+      $('suggesties').hidden = false;
+    } catch (e) { /* zoeken lukt nu niet */ }
+  }, 250);
+});
+$('zoek').addEventListener('keydown', e => {
+  if (e.key === 'Enter') $('suggesties').querySelector('[data-id]')?.click();
+  if (e.key === 'Escape') $('suggesties').hidden = true;
+});
+$('suggesties').addEventListener('click', async e => {
+  const li = e.target.closest('[data-id]');
+  if (!li) return;
+  $('suggesties').hidden = true;
+  $('zoek').value = li.textContent;
+  const d = (await haalJson(`${LOCATIESERVER}/lookup?${new URLSearchParams({ id: li.dataset.id, fl: '*' })}`)).response?.docs?.[0];
+  const m = /POINT\(([-\d.]+) ([-\d.]+)\)/.exec(d?.centroide_ll || '');
+  if (!m) return;
+  const [lon, lat] = [+m[1], +m[2]];
+  viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat - 0.0035, 420),
+                        orientation: { heading: 0, pitch: Cesium.Math.toRadians(-40) }, duration: 1.4 });
+  woningAnalyse(lon, lat, d.weergavenaam);
+});
+
+
+// #####################################################################
+//  11. UITLEG EN START
+// #####################################################################
+
+$('uitlegKnop').addEventListener('click', () => $('uitleg').showModal());
+
+async function start() {
+  $('versie').textContent = `versie ${VERSIE}`;
+  try {
+    await laadZuidHolland();
+  } catch (e) {
+    $('inhoud').innerHTML = `<div class="fout">${esc(e.message)}</div>`;
+    return;
+  }
+  if (DATA.openbaar) {
+    STAND.kleurOp = 'park';
+    $('uitlegOpenbaar').hidden = false;
+    $('uitlegOpenbaar').textContent = 'Dit is de openbare versie. De 3 en de 30 zitten er niet in, omdat ze uit bronnen komen '
+      + 'die niet openbaar zijn. Je ziet alleen de 300.';
+  }
+  tekenLagenLijst();
+  // De eerste keer de uitleg tonen
+  let gezien = false;
+  try { gezien = localStorage.getItem('3-30-300-uitleg') === 'gezien'; localStorage.setItem('3-30-300-uitleg', 'gezien'); } catch (e) { /* geen opslag */ }
+  if (!gezien) $('uitleg').showModal();
+  await kiesGemeente(START_GEMEENTE);
+  setTimeout(() => { $('hint').hidden = true; }, 12000);
+}
+start();
+</script>
+</body>
+</html>

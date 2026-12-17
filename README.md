@@ -11,6 +11,10 @@ Dashboard 3-30-300 en hittestress voor de provincie Zuid-Holland, versie 17-12-2
 | `huidige-versie-dashboard-2D-Leaflet-combinatie-rekenregels.html` | 2D (Leaflet) | nee |
 | `huidige-versie-dashboard-2D-Leaflet-combinatie-rekenregels-met-gebruikershandleiding.html` | 2D (Leaflet) | ja |
 
+**Leesbare versie (17-12-2026 d):** `huidige-leesbare-versie-dashboard-3D-Cesium-3-30-300.html` is een eenvoudiger
+3D-dashboard in één leesbaar HTML-bestand (ongeveer 1.250 regels), gebouwd op het voorbeeldscript met Cesium, PDOK en de 3D BAG.
+Het bevat gemeente, wijk en buurt kiezen, de cijfers per gebied, de normen, hittestress, woning zoeken en een uitleg.
+
 Elk dashboard is één HTML-bestand. Het haalt de gegevens op uit de map `data/` naast het bestand.
 Staat die map er niet, dan haalt het de gegevens uit de map `data/` van deze repository.
 
