@@ -1,0 +1,18 @@
+  /* ===== Deel AB: knoppen op de kaart in dezelfde stijl als het 3D-dashboard (Cesium) ===== */
+  .leaflet-top.leaflet-right { top: 5px; right: 5px; flex-direction: row; gap: 0; align-items: center; }
+  #dashboardKnop { order: 1; } #heleGemeenteKnop { order: 2; } #beginbeeldKnop { order: 3; } .leaflet-control-zoom { order: 4; }
+  .kaartknop, .leaflet-control-zoom a {
+    box-sizing: border-box; height: 32px; min-width: 32px; margin: 2px 3px !important; padding: 0; border: 1px solid #444 !important; border-radius: 14% !important;
+    background: #303336 !important; color: #edffff !important; box-shadow: none !important; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; font: 600 13px system-ui, sans-serif; text-decoration: none; }
+  .kaartknop:hover, .leaflet-control-zoom a:hover { background: #48b !important; border-color: #aef !important; color: #fff !important; box-shadow: 0 0 8px #fff !important; }
+  .kaartknop:active, .leaflet-control-zoom a:active { background: #adf !important; border-color: #fff !important; color: #000 !important; }
+  .kaartknop:focus-visible, .leaflet-control-zoom a:focus-visible { outline: none; border-color: #ea4 !important; }
+  .kaartknop svg { width: 22px; height: 22px; display: block; }
+  .kaartknop svg.huisje { width: 28px; height: 28px; }
+  #dashboardKnop { width: auto; padding: 0 9px; gap: 5px; }
+  #dashboardKnop svg { width: 16px; height: 16px; }
+  .leaflet-control-zoom { display: flex; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; overflow: visible; background: none; }
+  .leaflet-control-zoom a { width: 32px !important; line-height: 30px !important; font: 400 20px/30px system-ui, sans-serif !important; }
+  .leaflet-control-zoom a + a { border-left: 1px solid #444 !important; }
+  .leaflet-control-zoom a.leaflet-disabled { background: #303336 !important; color: #646464 !important; border-color: #444 !important; box-shadow: none !important; cursor: default; }

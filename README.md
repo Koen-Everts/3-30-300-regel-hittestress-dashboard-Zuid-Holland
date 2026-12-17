@@ -1,6 +1,6 @@
 # 3-30-300-regel-hittestress-dashboard-Zuid-Holland
 
-Dashboard 3-30-300 en hittestress voor de provincie Zuid-Holland, versie 17-12-2026 c.
+Dashboard 3-30-300 en hittestress voor de provincie Zuid-Holland, versie 17-12-2026 e.
 
 ## Dashboards
 
@@ -15,8 +15,12 @@ Dashboard 3-30-300 en hittestress voor de provincie Zuid-Holland, versie 17-12-2
 3D-dashboard in één leesbaar HTML-bestand (ongeveer 1.250 regels), gebouwd op het voorbeeldscript met Cesium, PDOK en de 3D BAG.
 Het bevat gemeente, wijk en buurt kiezen, de cijfers per gebied, de normen, hittestress, woning zoeken en een uitleg.
 
-Elk dashboard is één HTML-bestand. Het haalt de gegevens op uit de map `data/` naast het bestand.
-Staat die map er niet, dan haalt het de gegevens uit de map `data/` van deze repository.
+Elk dashboard is één leesbaar HTML-bestand (630 tot 745 regels). De leesbare code en opmaak staan in de map `code/`
+(`code/css/` en `code/js/`). Het HTML-bestand laadt die via jsDelivr, vast op de tag `v17-12-2026-e`, met GitHub Pages
+als reserve. De instellingen staan bovenaan in `code/js/<dashboard>/2-dashboard.js` (DEEL A).
+
+Het dashboard haalt de gegevens op uit de map `data/` naast het bestand. Staat die map er niet, dan haalt het de
+gegevens uit de map `data/` van deze repository.
 
 ## Openbare versie
 
