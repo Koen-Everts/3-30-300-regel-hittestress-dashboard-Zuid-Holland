@@ -2,7 +2,7 @@
 <!--
   =====================================================================
    DASHBOARD 3-30-300 EN HITTESTRESS ZUID-HOLLAND (3D, leesbare versie, met gebruikershandleiding)
-   versie 18-12-2026
+   versie 18-12-2026 b
   =====================================================================
 
    WAT DOET HET?
@@ -30,13 +30,26 @@
    kadastrale kaart (WMS), het terrein van de PDOK 3D Basisvoorziening en
    de 3D BAG (lod22) van de TU Delft.
 
-   HET PROGRAMMA (deel 1 tot en met 11)
+   GIS-STANDAARDEN EN FORMATEN
+     WMTS      achtergrondkaarten en luchtfoto (PDOK), eigen tegellagen
+     WMS       kadastrale kaart (PDOK), eigen kaartlagen
+     WCS       hitte-eiland (RIVM), eigen rasters, zoals de hoogte (AHN)
+     WFS       eigen vectorlagen, als GeoJSON of als GML (Natura 2000)
+     GeoJSON   buurten en gemeenten (data/), BAG-panden, eigen bestanden
+     GML       antwoorden van een WFS en eigen bestanden
+     KML, KMZ  eigen bestanden (bibliotheken togeojson en JSZip)
+     Shapefile eigen bestanden, zip of .shp met .dbf en .prj (shpjs)
+     COG       eigen rasters via internet of als bestand (GeoTIFF.js)
+     3D Tiles  gebouwen (3D BAG), en terrein als quantized-mesh (PDOK)
+
+   HET PROGRAMMA (deel 1 tot en met 13)
     1  Instellingen (aanpassen mag)      7  Gemeente, wijk en buurt kiezen
     2  Hulpfuncties                       8  Het dashboard vullen
     3  Gegevens ophalen                   9  Hittestress (RIVM)
     4  De 3-30-300-regel rekenen         10  Woning zoeken en aanklikken
-    5  De 3D-kaart                       11  Uitleg en start
-    6  Buurten op de kaart en legenda    12  Welkom en rondleiding
+    5  De 3D-kaart                       11  Eigen lagen (GIS-formaten)
+    6  Buurten op de kaart en legenda    12  Uitleg en start
+                                         13  Welkom en rondleiding
 
    Zie ook de gebruikershandleiding en de technische documentatie.
   =====================================================================
@@ -203,6 +216,11 @@
     #rlBallon .stap { font-size: 11px; font-weight: 700; text-transform: uppercase; color: #5a6478; }
     #rlBallon .knoppen { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
 
+    /* ---------- Eigen lagen (deel 11) ---------- */
+    .eigenlaag { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--rand); border-radius: 8px; }
+    .eigenknoppen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    #eigenBestand { width: 100%; margin: 4px 0; }
+
     /* ---------- Kleine schermen: het dashboard onderaan ---------- */
     @media (max-width: 900px) {
       #kop { flex-wrap: wrap; height: auto; padding: 6px 10px; }
@@ -251,6 +269,7 @@
   <div id="tabs" role="tablist">
     <button role="tab" data-tab="regel" aria-selected="true">3-30-300</button>
     <button role="tab" data-tab="hitte" aria-selected="false">Hittestress</button>
+    <button role="tab" data-tab="eigen" aria-selected="false">Eigen lagen</button>
   </div>
   <div id="inhoud" aria-live="polite"></div>
   <div id="voet">Indicatie op basis van open data, geen officieel oordeel van de Provincie Zuid-Holland.</div>
@@ -271,6 +290,9 @@
      Op het tabblad <strong>Hittestress</strong> zie je hoeveel warmer een buurt is dan het buitengebied.</p>
   <p><strong>Instellingen.</strong> Onder Instellingen kun je de normen aanpassen en kiezen of de 300 telt met parken
      vanaf 1 ha of met al het openbare groen vanaf 300 m².</p>
+  <p><strong>Eigen lagen.</strong> Op het tabblad <strong>Eigen lagen</strong> voeg je zelf een kaartlaag toe: een bestand
+     (GeoJSON, GML, KML, KMZ, Shapefile of GeoTIFF) of een dienst op internet (WFS, WMS, WMTS, WCS of COG). Het dashboard
+     rekent per buurt uit hoeveel ervan in de buurt ligt of wat de gemiddelde waarde is, en je kunt de buurten erop kleuren.</p>
   <p><strong>Kleuren.</strong> Rood is weinig groen, donkergroen is veel groen. Grijs betekent: geen gegevens.</p>
   <p class="klein">Bronnen: CBS, BAG en TOP10NL (Kadaster), OpenStreetMap, RIVM (hitte-eiland), 3D BAG (TU Delft),
      PDOK. De 3 en de 30 zijn vooraf berekend door de Provincie Zuid-Holland. De uitkomsten zijn een indicatie en
@@ -322,7 +344,7 @@
 //  1. INSTELLINGEN (aanpassen mag)
 // #####################################################################
 
-const VERSIE = '18-12-2026';
+const VERSIE = '18-12-2026 b';
 
 // Waar de gegevens staan: eerst naast dit bestand, dan op de server, dan online (openbare versie)
 const DATA_ONLINE = 'https://raw.githubusercontent.com/Koen-Everts/3-30-300-regel-hittestress-dashboard-Zuid-Holland/main/data/';
@@ -362,8 +384,27 @@ const BAG_OGC = 'https://api.pdok.nl/kadaster/bag/ogc/v2/collections';
 const LOCATIESERVER = 'https://api.pdok.nl/bzk/locatieserver/search/v3_1';
 const RIVM_WCS = 'https://data.rivm.nl/geo/ank/wcs';
 const HITTE_LAAG = 'Stedelijk_hitte_eiland_effect_01062022_v2';
-const HITTE_CEL_M = 20;                                  // rastercel voor het buurtgemiddelde (meter)
+const RASTER_CEL_M = 20;                                 // rastercel voor de analyse per buurt (meter)
 const GEOTIFF_JS = 'https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js';
+
+// Eigen lagen (deel 11): kleuren, bibliotheken die pas worden geladen als ze nodig zijn, en voorbeelden
+const EIGEN_KLEUREN = ['#7b2cbf', '#e76f51', '#0077b6', '#d62828', '#2a9d8f', '#6d597a'];
+const BIBLIOTHEKEN = {
+  toGeoJSON: 'https://cdn.jsdelivr.net/npm/@tmcw/togeojson@7.1.4/dist/togeojson.umd.js',   // KML
+  JSZip: 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',                    // KMZ
+  shp: 'https://cdn.jsdelivr.net/npm/shpjs@6.2.0/dist/shp.min.js',                         // Shapefile
+  GeoTIFF: GEOTIFF_JS,                                                                       // GeoTIFF en COG
+};
+const VOORBEELDEN = [
+  { naam: 'Natura 2000 (WFS, PDOK)', type: 'wfs', url: 'https://service.pdok.nl/rvo/natura2000/wfs/v1_0', laag: 'natura2000:natura2000' },
+  { naam: 'Natura 2000 als GML (WFS, PDOK)', type: 'wfs-gml', url: 'https://service.pdok.nl/rvo/natura2000/wfs/v1_0', laag: 'natura2000:natura2000' },
+  { naam: 'Natura 2000 (WMS, PDOK)', type: 'wms', url: 'https://service.pdok.nl/rvo/natura2000/wms/v1_0', laag: 'natura2000' },
+  { naam: 'Luchtfoto infrarood (WMTS, PDOK)', type: 'wmts',
+    url: 'https://service.pdok.nl/hwh/luchtfotocir/wmts/v1_0/Actueel_ortho25IR/EPSG:3857/{z}/{x}/{y}.jpeg' },
+  { naam: 'Hoogte AHN, oppervlak 0,5 m (WCS, PDOK)', type: 'wcs', url: 'https://service.pdok.nl/rws/ahn/wcs/v1_0', laag: 'dsm_05m' },
+  { naam: 'Bomen in ESA WorldCover 10 m (COG)', type: 'cog', waarde: 10,
+    url: 'https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N51E003_Map.tif' },
+];
 
 
 // #####################################################################
@@ -606,6 +647,7 @@ function rekenGebied(buurten) {
 function kleurWaarde(p) {
   const r = STAND.uitkomst.get(p.buurtcode) || {};
   if (STAND.kleurOp === 'hitte') return p.uhi == null ? null : 1 - p.uhi / HITTE_SCHAAL;
+  if (STAND.kleurOp.startsWith('eigen:')) return eigenKleurWaarde(p);
   const v = { totaal: r.totaal, bomen: r.pct3, kroon: r.pct30, park: r.pct300 }[STAND.kleurOp];
   return v == null ? null : v / 100;
 }
@@ -718,6 +760,14 @@ function kleurBuurten() {
 }
 
 function tekenLegenda() {
+  const eigen = EIGEN.lagen.find(l => `eigen:${l.id}` === STAND.kleurOp);
+  if (eigen) {
+    const procent = eigen.maat === 'dekking' || eigen.maat === 'aandeel';
+    $('legendaTitel').textContent = `Eigen laag: ${eigen.naam} (${MAAT_TEKST[eigen.maat]} per buurt)`;
+    legendaKlassen(procent ? ['< 35', '35–45', '45–55', '55–65', '65–75', '75–85', '≥ 85'] : ['laagst', '', '', '', '', '', 'hoogst']);
+    $('legendaExtra').textContent = procent ? 'procent per buurt' : 'per buurt, van de laagste tot de hoogste waarde in de gemeente';
+    return;
+  }
   const n = STAND.norm, hitte = STAND.kleurOp === 'hitte';
   const groen = STAND.groenVanaf === '1' ? 'een park vanaf 1 ha' : 'groen vanaf 300 m²';
   $('legendaTitel').textContent = {
@@ -730,13 +780,17 @@ function tekenLegenda() {
   const labels = hitte
     ? ['≥ 1,6', '1,4–1,6', '1,1–1,4', '0,9–1,1', '0,6–0,9', '0,4–0,6', '< 0,4']
     : ['< 35', '35–45', '45–55', '55–65', '65–75', '75–85', '≥ 85'];
-  $('legendaKlassen').innerHTML = KLASSE_KLEUREN.map((k, i) => `<span><i style="background:${k}"></i>${labels[i]}</span>`).join('')
-    + `<span><i style="background:${KLEUR_GEEN}"></i>geen</span>`;
+  legendaKlassen(labels);
   $('legendaExtra').textContent = hitte ? 'rood = warm, groen = koel'
     : (STAND.kleurOp === 'totaal' ? '' : 'procent van de woningen, ') + 'rood = weinig groen, donkergroen = veel groen';
   if (DATA.openbaar) $('legendaExtra').textContent += '. Openbare versie: alleen de 300, zonder de 3 en de 30.';
 }
 
+// De zeven kleurvakjes van de legenda, met een tekst eronder
+function legendaKlassen(labels) {
+  $('legendaKlassen').innerHTML = KLASSE_KLEUREN.map((k, i) => `<span><i style="background:${k}"></i>${labels[i]}</span>`).join('')
+    + `<span><i style="background:${KLEUR_GEEN}"></i>geen</span>`;
+}
 
 // #####################################################################
 //  7. GEMEENTE, WIJK EN BUURT KIEZEN
@@ -786,6 +840,7 @@ async function kiesGemeente(code, { vliegen = true } = {}) {
   if (vliegen) vliegNaar(rechthoek(STAND.buurten.map(f => f.geometry)));
   toonDashboard();
   hitteVoorGemeente(code, nr);         // op de achtergrond (deel 9)
+  eigenVoorGemeente();                 // eigen lagen opnieuw analyseren (deel 11)
 }
 
 function kiesWijk(code) {
@@ -864,7 +919,7 @@ function toonDashboard() {
       + 'niet openbaar zijn. Je ziet alleen de 300 en er is geen groenscore. De volledige cijfers staan in het dashboard op de '
       + 'server van de provincie.</div>'
     : '';
-  html += STAND.tab === 'hitte' ? hitteHtml() : (STAND.woning ? woningHtml() : gebiedHtml());
+  html += STAND.tab === 'hitte' ? hitteHtml() : STAND.tab === 'eigen' ? eigenHtml() : (STAND.woning ? woningHtml() : gebiedHtml());
   $('inhoud').innerHTML = html;
 }
 
@@ -926,6 +981,7 @@ function instellingenHtml() {
   const kleuren = DATA.openbaar
     ? [['park', 'De 300'], ['hitte', 'Hitte-eiland']]
     : [['totaal', 'Groenscore'], ['bomen', 'De 3'], ['kroon', 'De 30'], ['park', 'De 300'], ['hitte', 'Hitte-eiland']];
+  kleuren.push(...EIGEN.lagen.filter(l => l.resultaat).map(l => [`eigen:${l.id}`, `Eigen laag: ${l.naam}`]));
   return `<details id="instellingen" ${instellingenOpen ? 'open' : ''}><summary>Instellingen</summary>
     <div class="instelling"><label for="normBomen">Bomen in zicht (de 3)</label>
       <input id="normBomen" type="number" min="1" max="10" step="1" value="${n.bomen}"></div>
@@ -981,7 +1037,7 @@ new MutationObserver(() => {
 //  9. HITTESTRESS (RIVM)
 //     Per buurt het gemiddelde hitte-eilandeffect: hoeveel °C het er
 //     warmer is dan in het buitengebied. Uit de kaart van de Atlas
-//     Natuurlijk Kapitaal (RIVM, WCS), in cellen van HITTE_CEL_M.
+//     Natuurlijk Kapitaal (RIVM, WCS), in cellen van RASTER_CEL_M.
 // #####################################################################
 
 const HITTE = { status: '', fout: '', klaar: new Set() };
@@ -989,57 +1045,19 @@ const HITTE = { status: '', fout: '', klaar: new Set() };
 const hitteKlasse = v => (v >= HITTE_GRENZEN.zeer ? 'zeer sterk' : v >= HITTE_GRENZEN.sterk ? 'sterk'
   : v >= HITTE_GRENZEN.matig ? 'matig' : 'weinig');
 
-// Een vlak in RD inkleuren in een raster (voor het gemiddelde per buurt)
-function vulVlak(ids, id, ringen, w, n, cel, W, H) {
-  let laag = Infinity, hoog = -Infinity;
-  for (const p of ringen[0]) { if (p[1] < laag) laag = p[1]; if (p[1] > hoog) hoog = p[1]; }
-  const y0 = Math.max(0, Math.floor((n - hoog) / cel - 0.5)), y1 = Math.min(H - 1, Math.ceil((n - laag) / cel - 0.5));
-  for (let y = y0; y <= y1; y++) {
-    const yc = n - (y + 0.5) * cel, xs = [];
-    for (const ring of ringen) {
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-        const [xi, yi] = ring[i], [xj, yj] = ring[j];
-        if ((yi > yc) !== (yj > yc)) xs.push(xi + (yc - yi) * (xj - xi) / (yj - yi));
-      }
-    }
-    xs.sort((a, b) => a - b);
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      const a = Math.max(0, Math.ceil((xs[k] - w) / cel - 0.5)), b = Math.min(W - 1, Math.floor((xs[k + 1] - w) / cel - 0.5));
-      for (let x = a; x <= b; x++) ids[y * W + x] = id;
-    }
-  }
-}
-
 async function hitteVoorGemeente(code, nr) {
   if (HITTE.klaar.has(code)) return;
   HITTE.status = 'bezig'; HITTE.fout = '';
   if (STAND.tab === 'hitte') toonDashboard();
   try {
-    if (!window.GeoTIFF) await laadScript(GEOTIFF_JS);
-    const buurten = STAND.buurten;
-    const rd = buurten.map(f => vlakkenVan(f.geometry).map(v => v.map(r => r.map(([x, y]) => naarRD(x, y)))));
-    let [w, z, o, n] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const vl of rd) for (const v of vl) for (const [x, y] of v[0]) { w = Math.min(w, x); o = Math.max(o, x); z = Math.min(z, y); n = Math.max(n, y); }
-    const cel = HITTE_CEL_M;
-    w = Math.floor(w / cel) * cel; z = Math.floor(z / cel) * cel; o = Math.ceil(o / cel) * cel; n = Math.ceil(n / cel) * cel;
-    const W = (o - w) / cel, H = (n - z) / cel;
-    const url = RIVM_WCS + '?' + new URLSearchParams({ service: 'WCS', version: '1.0.0', request: 'GetCoverage',
-      coverage: 'ank:' + HITTE_LAAG, crs: 'EPSG:28992', bbox: [w, z, o, n].join(','), width: W, height: H, format: 'GeoTIFF' });
-    const antwoord = await fetch(url);
-    if (!antwoord.ok) throw new Error(`HTTP ${antwoord.status}`);
-    const beeld = await (await GeoTIFF.fromArrayBuffer(await antwoord.arrayBuffer())).getImage();
-    const [band] = await beeld.readRasters();
-    const iw = beeld.getWidth(), ih = beeld.getHeight();
-    const ids = new Int32Array(W * H);
-    rd.forEach((vl, i) => vl.forEach(v => vulVlak(ids, i + 1, v, w, n, cel, W, H)));
-    const totaal = new Float64Array(buurten.length + 1), aantal = new Float64Array(buurten.length + 1);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const id = ids[y * W + x];
-      const v = band[Math.min(ih - 1, Math.floor(y * ih / H)) * iw + Math.min(iw - 1, Math.floor(x * iw / W))];
-      if (id && isFinite(v) && v > -10 && v < 15) { totaal[id] += v; aantal[id]++; }
-    }
+    // WCS van het RIVM, in RD over het buurtraster; het gemiddelde per buurt met zonaal (deel 11)
+    const raster = await wcsRaster(RIVM_WCS, 'ank:' + HITTE_LAAG, ['GeoTIFF']);
     if (nr !== kiesNummer) return;
-    buurten.forEach((f, i) => { f.properties.uhi = aantal[i + 1] ? Math.round(totaal[i + 1] / aantal[i + 1] * 100) / 100 : null; });
+    const uhi = zonaal(waardeOp(raster, v => isFinite(v) && v > -10 && v < 15));
+    STAND.buurten.forEach(f => {
+      const v = uhi.get(f.properties.buurtcode)?.v;
+      f.properties.uhi = v == null ? null : Math.round(v * 100) / 100;
+    });
     HITTE.klaar.add(code);
     HITTE.status = 'ok';
   } catch (e) {
@@ -1272,7 +1290,518 @@ $('suggesties').addEventListener('click', async e => {
 
 
 // #####################################################################
-//  11. UITLEG EN START
+//  11. EIGEN LAGEN: GIS-DIENSTEN EN -BESTANDEN
+//      Diensten: WFS (vectoren als GeoJSON of GML), WMS (kaartbeeld),
+//      WMTS (kaarttegels), WCS (raster) en COG (Cloud Optimized GeoTIFF).
+//      Bestanden: GeoJSON, GML, KML, KMZ, Shapefile en GeoTIFF of COG.
+//      Elke vector- of rasterlaag wordt per buurt geanalyseerd: het aantal
+//      objecten, de lengte, het bedekte deel van de buurt of de gemiddelde
+//      waarde. Daarna kun je de buurten op die laag kleuren.
+//      Het rekenen gaat in een raster in RD van RASTER_CEL_M meter.
+// #####################################################################
+
+const EIGEN = { lagen: [], teller: 0, melding: '' };
+
+// --- Rasters per buurt (ook gebruikt voor de hitte, deel 9) ---
+
+// Een vlak in RD inkleuren in een raster: alle cellen binnen de ringen krijgen nummer id
+function vulVlak(ids, id, ringen, w, n, cel, W, H) {
+  let laag = Infinity, hoog = -Infinity;
+  for (const p of ringen[0]) { if (p[1] < laag) laag = p[1]; if (p[1] > hoog) hoog = p[1]; }
+  const y0 = Math.max(0, Math.floor((n - hoog) / cel - 0.5)), y1 = Math.min(H - 1, Math.ceil((n - laag) / cel - 0.5));
+  for (let y = y0; y <= y1; y++) {
+    const yc = n - (y + 0.5) * cel, xs = [];
+    for (const ring of ringen) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i], [xj, yj] = ring[j];
+        if ((yi > yc) !== (yj > yc)) xs.push(xi + (yc - yi) * (xj - xi) / (yj - yi));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const a = Math.max(0, Math.ceil((xs[k] - w) / cel - 0.5)), b = Math.min(W - 1, Math.floor((xs[k + 1] - w) / cel - 0.5));
+      for (let x = a; x <= b; x++) ids[y * W + x] = id;
+    }
+  }
+}
+
+// Vlakken van een GeoJSON-geometrie omzetten naar RD
+const vlakkenRD = g => vlakkenVan(g).map(v => v.map(r => r.map(([x, y]) => naarRD(x, y))));
+
+// Het raster van de buurten van de gekozen gemeente: per cel het nummer van de buurt (0 = buiten de buurten)
+function buurtRaster() {
+  if (STAND.raster?.gemeente === STAND.gemeente) return STAND.raster;
+  const rd = STAND.buurten.map(f => vlakkenRD(f.geometry));
+  let [w, z, o, n] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const vl of rd) for (const v of vl) for (const [x, y] of v[0]) { w = Math.min(w, x); o = Math.max(o, x); z = Math.min(z, y); n = Math.max(n, y); }
+  const cel = RASTER_CEL_M;
+  w = Math.floor(w / cel) * cel; z = Math.floor(z / cel) * cel; o = Math.ceil(o / cel) * cel; n = Math.ceil(n / cel) * cel;
+  const W = (o - w) / cel, H = (n - z) / cel, ids = new Int32Array(W * H);
+  rd.forEach((vl, i) => vl.forEach(v => vulVlak(ids, i + 1, v, w, n, cel, W, H)));
+  STAND.raster = { gemeente: STAND.gemeente, w, z, o, n, cel, W, H, ids };
+  return STAND.raster;
+}
+
+// Van RD naar het stelsel van een raster: 'rd' (EPSG:28992), 'wgs' (EPSG:4326) of 'merc' (EPSG:3857)
+const naarMerc = (lon, lat) => [lon * 20037508.34 / 180, Math.log(Math.tan((90 + lat) * Math.PI / 360)) * 6378137];
+const vanRD = (crs, x, y) => (crs === 'rd' ? [x, y] : crs === 'wgs' ? naarWgs(x, y) : naarMerc(...naarWgs(x, y)));
+
+// De waarde van een raster op een plek in RD (null = geen waarde)
+function waardeOp(r, geldig = v => isFinite(v) && v !== r.nodata && v > -1e30 && v < 1e30) {
+  return (x, y) => {
+    const [px, py] = vanRD(r.crs, x, y);
+    const i = Math.floor((px - r.w) / (r.o - r.w) * r.W), j = Math.floor((r.n - py) / (r.n - r.z) * r.H);
+    if (i < 0 || j < 0 || i >= r.W || j >= r.H) return null;
+    const v = r.band[j * r.W + i];
+    return geldig(v) ? v : null;
+  };
+}
+
+// Per buurt het gemiddelde, of (met telWaarde) het aandeel cellen met die waarde in procent
+function zonaal(waarde, telWaarde = null) {
+  const r = buurtRaster(), N = STAND.buurten.length + 1;
+  const som = new Float64Array(N), aantal = new Float64Array(N);
+  for (let y = 0; y < r.H; y++) for (let x = 0; x < r.W; x++) {
+    const id = r.ids[y * r.W + x];
+    if (!id) continue;
+    const v = waarde(r.w + (x + 0.5) * r.cel, r.n - (y + 0.5) * r.cel);
+    if (v == null) continue;
+    som[id] += telWaarde == null ? v : (v === telWaarde ? 100 : 0);
+    aantal[id]++;
+  }
+  return new Map(STAND.buurten.map((f, i) => [f.properties.buurtcode, { v: aantal[i + 1] ? som[i + 1] / aantal[i + 1] : null, cellen: aantal[i + 1] }]));
+}
+
+// --- Rasters lezen: WCS en GeoTIFF/COG ---
+
+// Het stelsel van een GeoTIFF uit de GeoKeys
+function rasterCrs(beeld) {
+  const g = beeld.getGeoKeys() || {}, code = g.ProjectedCSTypeGeoKey || g.GeographicTypeGeoKey;
+  if (code === 28992) return 'rd';
+  if (code === 4326 || code === 4258) return 'wgs';
+  if (code === 3857 || code === 900913) return 'merc';
+  throw new Error(`het coördinatenstelsel EPSG:${code} wordt niet ondersteund (wel 28992, 4326 en 3857)`);
+}
+
+// Het deel van een GeoTIFF of COG over de gekozen gemeente lezen. Bij een COG haalt de browser
+// alleen de benodigde tegels op, op een passend detailniveau (overview).
+async function leesGeoTiff(tiff) {
+  const beeld = await tiff.getImage(), crs = rasterCrs(beeld), r = buurtRaster();
+  const [bw, bz, bo, bn] = beeld.getBoundingBox(), W0 = beeld.getWidth(), H0 = beeld.getHeight();
+  const hoeken = [[r.w, r.z], [r.o, r.z], [r.w, r.n], [r.o, r.n]].map(([x, y]) => vanRD(crs, x, y));
+  const xs = hoeken.map(h => h[0]), ys = hoeken.map(h => h[1]);
+  const c0 = Math.max(0, Math.floor((Math.min(...xs) - bw) / (bo - bw) * W0)), c1 = Math.min(W0, Math.ceil((Math.max(...xs) - bw) / (bo - bw) * W0));
+  const r0 = Math.max(0, Math.floor((bn - Math.max(...ys)) / (bn - bz) * H0)), r1 = Math.min(H0, Math.ceil((bn - Math.min(...ys)) / (bn - bz) * H0));
+  if (c1 <= c0 || r1 <= r0) throw new Error('het raster ligt niet over deze gemeente');
+  const schaal = Math.min(1, 1500 / Math.max(c1 - c0, r1 - r0));
+  const W = Math.max(1, Math.round((c1 - c0) * schaal)), H = Math.max(1, Math.round((r1 - r0) * schaal));
+  const [band] = await beeld.readRasters({ window: [c0, r0, c1, r1], width: W, height: H, samples: [0] });
+  return { crs, W, H, band, nodata: beeld.getGDALNoData(),
+           w: bw + c0 / W0 * (bo - bw), o: bw + c1 / W0 * (bo - bw), n: bn - r0 / H0 * (bn - bz), z: bn - r1 / H0 * (bn - bz) };
+}
+
+// Een raster ophalen met WCS 1.0.0, in RD, precies over het buurtraster van de gemeente
+async function wcsRaster(url, laag, formaten = ['image/tiff', 'GeoTIFF']) {
+  if (!window.GeoTIFF) await laadScript(GEOTIFF_JS);
+  const r = buurtRaster();
+  let fout = null;
+  for (const format of formaten) {
+    const p = new URLSearchParams({ service: 'WCS', version: '1.0.0', request: 'GetCoverage', coverage: laag, crs: 'EPSG:28992',
+                                    bbox: [r.w, r.z, r.o, r.n].join(','), width: r.W, height: r.H, format });
+    try {
+      const antwoord = await fetch(`${url}?${p}`);
+      if (!antwoord.ok) throw new Error(`HTTP ${antwoord.status}`);
+      const beeld = await (await GeoTIFF.fromArrayBuffer(await antwoord.arrayBuffer())).getImage();
+      const [band] = await beeld.readRasters();
+      return { crs: 'rd', w: r.w, z: r.z, o: r.o, n: r.n, W: beeld.getWidth(), H: beeld.getHeight(), band, nodata: beeld.getGDALNoData() };
+    } catch (e) { fout = e; }
+  }
+  throw fout;
+}
+
+// Een raster als plaatje voor de kaart, recht in lengte- en breedtegraden over de gemeente
+function rasterBeeld(raster, telWaarde) {
+  const r = buurtRaster(), waarde = waardeOp(raster);
+  const hoeken = [[r.w, r.z], [r.o, r.z], [r.w, r.n], [r.o, r.n]].map(([x, y]) => naarWgs(x, y));
+  const lon = hoeken.map(h => h[0]), lat = hoeken.map(h => h[1]);
+  const vak = [Math.min(...lon), Math.min(...lat), Math.max(...lon), Math.max(...lat)];
+  const B = 700, Hb = Math.round(B * (vak[3] - vak[1]) / (vak[2] - vak[0]) * 1.6);
+  const waarden = new Float32Array(B * Hb).fill(NaN);
+  for (let j = 0; j < Hb; j++) for (let i = 0; i < B; i++) {
+    const v = waarde(...naarRD(vak[0] + (i + 0.5) / B * (vak[2] - vak[0]), vak[3] - (j + 0.5) / Hb * (vak[3] - vak[1])));
+    if (v != null) waarden[j * B + i] = v;
+  }
+  const gesorteerd = waarden.filter(isFinite).sort();
+  const laag = gesorteerd[Math.floor(gesorteerd.length * 0.02)] ?? 0, hoog = gesorteerd[Math.floor(gesorteerd.length * 0.98)] ?? 1;
+  const doek = Object.assign(document.createElement('canvas'), { width: B, height: Hb });
+  const ctx = doek.getContext('2d'), pix = ctx.createImageData(B, Hb);
+  const STOPS = [[255, 255, 204], [65, 182, 196], [37, 52, 148]];
+  waarden.forEach((v, k) => {
+    if (!isFinite(v) || (telWaarde != null && v !== telWaarde)) return;
+    const t = telWaarde != null ? 1 : Math.max(0, Math.min(1, (v - laag) / (hoog - laag || 1))) * 2;
+    const a = STOPS[Math.floor(Math.min(t, 1.999))], b = STOPS[Math.floor(Math.min(t, 1.999)) + 1], f = t % 1;
+    pix.data.set(telWaarde != null ? [46, 125, 50, 200] : [0, 1, 2].map(c => a[c] + (b[c] - a[c]) * f).concat(190), k * 4);
+  });
+  ctx.putImageData(pix, 0, 0);
+  return { doek, vak, laag, hoog };
+}
+
+// --- Vectoren: GML, GeoJSON in RD, analyse per buurt ---
+
+// GML (uit een WFS of een bestand) omzetten naar GeoJSON in lengte- en breedtegraden
+function gmlNaarGeoJson(tekst) {
+  const xml = new DOMParser().parseFromString(tekst, 'text/xml');
+  if (xml.getElementsByTagName('parsererror').length) throw new Error('dit is geen geldige GML');
+  const srs = xml.querySelector('[srsName]')?.getAttribute('srsName') || '';
+  const omzet = /28992/.test(srs) ? ([a, b]) => naarWgs(a, b)
+    : /4326|4258/.test(srs) && /urn|opengis\.net\/def/.test(srs) ? ([a, b]) => [b, a] : p => p;
+  const onder = (el, ...namen) => namen.flatMap(n => [...el.getElementsByTagNameNS('*', n)]);
+  const posities = el => {
+    const bron = onder(el, 'posList', 'pos', 'coordinates');
+    const getallen = bron.flatMap(p => p.textContent.trim().split(/[\s,]+/).map(Number));
+    const dim = Number(el.querySelector('[srsDimension]')?.getAttribute('srsDimension')) || 2;
+    const uit = [];
+    for (let i = 0; i + 1 < getallen.length; i += dim) uit.push(omzet([getallen[i], getallen[i + 1]]));
+    return uit;
+  };
+  const vlak = el => onder(el, 'LinearRing').map(posities);
+  const geometrie = el => {
+    switch (el.localName) {
+      case 'Point': return { type: 'Point', coordinates: posities(el)[0] };
+      case 'LineString': case 'Curve': return { type: 'LineString', coordinates: posities(el) };
+      case 'Polygon': case 'Surface': return { type: 'Polygon', coordinates: vlak(el) };
+      case 'MultiPoint': return { type: 'MultiPoint', coordinates: onder(el, 'Point').map(p => posities(p)[0]) };
+      case 'MultiCurve': case 'MultiLineString': return { type: 'MultiLineString', coordinates: onder(el, 'LineString', 'Curve').map(posities) };
+      case 'MultiSurface': case 'MultiPolygon': return { type: 'MultiPolygon', coordinates: onder(el, 'Polygon').map(vlak) };
+      default: return null;
+    }
+  };
+  const SOORTEN = ['Point', 'LineString', 'Curve', 'Polygon', 'Surface', 'MultiPoint', 'MultiCurve', 'MultiLineString', 'MultiSurface', 'MultiPolygon'];
+  const objecten = [...onder(xml, 'member', 'featureMember').map(m => m.firstElementChild),
+                    ...onder(xml, 'featureMembers').flatMap(m => [...m.children])].filter(Boolean);
+  const features = objecten.map(obj => {
+    const geo = [...obj.getElementsByTagName('*')].find(el => SOORTEN.includes(el.localName) && /gml/i.test(el.namespaceURI || ''));
+    const properties = {};
+    for (const kind of obj.children) if (!kind.children.length) properties[kind.localName] = kind.textContent;
+    return { type: 'Feature', properties, geometry: geo ? geometrie(geo) : null };
+  }).filter(f => f.geometry);
+  if (!features.length) throw new Error('geen objecten met een geometrie gevonden in de GML');
+  return { type: 'FeatureCollection', features };
+}
+
+// GeoJSON in RD (EPSG:28992) omzetten naar lengte- en breedtegraden
+function naarLengteBreedte(geo) {
+  const lijst = geo.type === 'FeatureCollection' ? geo.features : geo.type === 'Feature' ? [geo] : [{ type: 'Feature', properties: {}, geometry: geo }];
+  const eerste = JSON.stringify(lijst.find(f => f.geometry)?.geometry?.coordinates || []).match(/-?[\d.]+/)?.[0];
+  const inRD = /28992/.test(JSON.stringify(geo.crs || '')) || Math.abs(Number(eerste)) > 1000;
+  const om = c => (typeof c[0] === 'number' ? naarWgs(c[0], c[1]) : c.map(om));
+  return { type: 'FeatureCollection', features: lijst.filter(f => f.geometry)
+    .map(f => (inRD ? { ...f, geometry: { ...f.geometry, coordinates: om(f.geometry.coordinates) } } : f)) };
+}
+
+// Per buurt: aantal punten, lengte van lijnen (m) en het bedekte deel door vlakken (%)
+function vectorAnalyse(geo) {
+  const r = buurtRaster(), N = STAND.buurten.length + 1;
+  const aantal = new Float64Array(N), lengte = new Float64Array(N), bedekt = new Float64Array(N), cellen = new Float64Array(N);
+  const masker = new Uint8Array(r.W * r.H), soorten = new Set();
+  const idOp = ([x, y]) => {
+    const i = Math.floor((x - r.w) / r.cel), j = Math.floor((r.n - y) / r.cel);
+    return i >= 0 && j >= 0 && i < r.W && j < r.H ? r.ids[j * r.W + i] : 0;
+  };
+  const lijn = punten => {
+    const rd = punten.map(([x, y]) => naarRD(x, y));
+    for (let k = 1; k < rd.length; k++) {
+      const [a, b] = [rd[k - 1], rd[k]], d = Math.hypot(b[0] - a[0], b[1] - a[1]), stappen = Math.max(1, Math.ceil(d / 10));
+      for (let s = 0; s < stappen; s++) {
+        const t = (s + 0.5) / stappen;
+        lengte[idOp([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])] += d / stappen;
+      }
+    }
+  };
+  const verwerk = g => {
+    if (!g) return;
+    const c = g.coordinates;
+    if (g.type === 'GeometryCollection') return g.geometries.forEach(verwerk);
+    if (/Point/.test(g.type)) { soorten.add('punt'); (g.type === 'Point' ? [c] : c).forEach(p => aantal[idOp(naarRD(p[0], p[1]))]++); }
+    if (/LineString/.test(g.type)) { soorten.add('lijn'); (g.type === 'LineString' ? [c] : c).forEach(lijn); }
+    if (/Polygon/.test(g.type)) { soorten.add('vlak'); vlakkenRD(g).forEach(v => vulVlak(masker, 1, v, r.w, r.n, r.cel, r.W, r.H)); }
+  };
+  geo.features.forEach(f => verwerk(f.geometry));
+  for (let k = 0; k < r.ids.length; k++) if (r.ids[k]) { cellen[r.ids[k]]++; if (masker[k]) bedekt[r.ids[k]]++; }
+  const maat = soorten.has('vlak') ? 'dekking' : soorten.has('lijn') ? 'lengte' : 'aantal';
+  const resultaat = new Map(STAND.buurten.map((f, i) => {
+    const v = { aantal: aantal[i + 1], lengte: lengte[i + 1], dekking: cellen[i + 1] ? bedekt[i + 1] / cellen[i + 1] * 100 : null }[maat];
+    return [f.properties.buurtcode, { v, cellen: cellen[i + 1] }];
+  }));
+  return { maat, resultaat };
+}
+
+// --- Bestanden en diensten inlezen ---
+
+// Een bibliotheek pas laden als die nodig is (KML, KMZ, Shapefile, GeoTIFF)
+async function bibliotheek(naam) {
+  if (!window[naam]) await laadScript(BIBLIOTHEKEN[naam]);
+  return window[naam];
+}
+
+// Bestanden van de computer: GeoJSON, GML, KML, KMZ, Shapefile (zip of .shp met .dbf en .prj) en GeoTIFF/COG
+async function leesBestanden(bestanden) {
+  const lijst = [...bestanden], ext = f => f.name.toLowerCase().split('.').pop(), deel = e => lijst.find(f => ext(f) === e);
+  const naam = lijst[0].name;
+  if (deel('shp')) {
+    const shp = await bibliotheek('shp');
+    const vormen = shp.parseShp(await deel('shp').arrayBuffer(), deel('prj') ? await deel('prj').text() : undefined);
+    const gegevens = deel('dbf') ? shp.parseDbf(await deel('dbf').arrayBuffer(), deel('cpg') ? await deel('cpg').text() : undefined) : vormen.map(() => ({}));
+    return { naam: deel('shp').name, formaat: 'Shapefile', vector: shp.combine([vormen, gegevens]) };
+  }
+  const f = lijst[0];
+  switch (ext(f)) {
+    case 'zip': {
+      const geo = await (await bibliotheek('shp'))(await f.arrayBuffer());
+      return { naam, formaat: 'Shapefile (zip)', vector: Array.isArray(geo) ? { type: 'FeatureCollection', features: geo.flatMap(g => g.features) } : geo };
+    }
+    case 'kml': {
+      const kml = (await bibliotheek('toGeoJSON')).kml;
+      return { naam, formaat: 'KML', vector: kml(new DOMParser().parseFromString(await f.text(), 'text/xml')) };
+    }
+    case 'kmz': {
+      const zip = await (await bibliotheek('JSZip')).loadAsync(await f.arrayBuffer());
+      const kmlBestand = Object.values(zip.files).find(z => /\.kml$/i.test(z.name));
+      if (!kmlBestand) throw new Error('in de KMZ staat geen KML-bestand');
+      const kml = (await bibliotheek('toGeoJSON')).kml;
+      return { naam, formaat: 'KMZ', vector: kml(new DOMParser().parseFromString(await kmlBestand.async('text'), 'text/xml')) };
+    }
+    case 'gml': case 'xml': return { naam, formaat: 'GML', vector: gmlNaarGeoJson(await f.text()) };
+    case 'json': case 'geojson': return { naam, formaat: 'GeoJSON', vector: JSON.parse(await f.text()) };
+    case 'tif': case 'tiff': return { naam, formaat: 'GeoTIFF/COG', tiff: await (await bibliotheek('GeoTIFF')).fromBlob(f) };
+    default: throw new Error(`het formaat .${ext(f)} wordt niet ondersteund`);
+  }
+}
+
+// Vectoren uit een WFS voor de gekozen gemeente: eerst als GeoJSON, lukt dat niet dan als GML
+async function wfsLaden(url, laag, alleenGml = false) {
+  const r = buurtRaster();
+  const p = new URLSearchParams({ service: 'WFS', version: '2.0.0', request: 'GetFeature', typeNames: laag, count: '5000',
+                                  srsName: 'urn:ogc:def:crs:EPSG::28992', bbox: `${r.w},${r.z},${r.o},${r.n},urn:ogc:def:crs:EPSG::28992` });
+  if (!alleenGml) {
+    try {
+      const antwoord = await fetch(`${url}?${p}&outputFormat=${encodeURIComponent('application/json')}`);
+      if (antwoord.ok) return { formaat: 'WFS (GeoJSON)', vector: naarLengteBreedte(await antwoord.json()) };
+    } catch (e) { /* dan als GML */ }
+  }
+  const antwoord = await fetch(`${url}?${p}`);
+  if (!antwoord.ok) throw new Error(`HTTP ${antwoord.status}`);
+  return { formaat: 'WFS (GML)', vector: gmlNaarGeoJson(await antwoord.text()) };
+}
+
+// Een laag toevoegen. bron: { naam, type ('bestand', 'wfs', 'wfs-gml', 'wms', 'wmts', 'wcs', 'cog'), url, laag, waarde, bestanden }
+async function voegLaagToe(bron) {
+  const laag = { id: `eigen${++EIGEN.teller}`, naam: bron.naam || bron.laag || bron.type.toUpperCase(), type: bron.type,
+                 kleur: EIGEN_KLEUREN[(EIGEN.teller - 1) % EIGEN_KLEUREN.length], zichtbaar: true, status: 'bezig',
+                 telWaarde: bron.waarde === '' || bron.waarde == null ? null : Number(bron.waarde) };
+  EIGEN.lagen.push(laag);
+  toonDashboard();
+  try {
+    if (bron.type === 'wms' || bron.type === 'wmts') {
+      laag.formaat = bron.type.toUpperCase();
+      laag.tegels = bron.type === 'wmts'
+        ? bron.url.replace('{TileMatrix}', '{z}').replace('{TileCol}', '{x}').replace('{TileRow}', '{y}')
+        : `${bron.url}?service=WMS&request=GetMap&version=1.3.0&layers=${encodeURIComponent(bron.laag)}&styles=&crs=EPSG:3857`
+          + '&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true';
+      laag.wms = bron.type === 'wms' ? { url: bron.url, laag: bron.laag } : null;
+      await kaartTegels(laag);
+      laag.status = 'ok';
+      return toonDashboard();
+    }
+    if (bron.type === 'bestand') {
+      const gelezen = await leesBestanden(bron.bestanden);
+      Object.assign(laag, { naam: gelezen.naam, formaat: gelezen.formaat });
+      if (gelezen.vector) { const geo = naarLengteBreedte(gelezen.vector); laag.haal = async () => geo; }
+      else laag.haalRaster = () => leesGeoTiff(gelezen.tiff);
+    } else if (bron.type === 'wfs' || bron.type === 'wfs-gml') {
+      laag.haal = async () => { const w = await wfsLaden(bron.url, bron.laag, bron.type === 'wfs-gml'); laag.formaat = w.formaat; return w.vector; };
+    } else if (bron.type === 'wcs') {
+      laag.formaat = 'WCS';
+      laag.haalRaster = () => wcsRaster(bron.url, bron.laag);
+    } else if (bron.type === 'cog') {
+      laag.formaat = 'COG';
+      laag.haalRaster = async () => leesGeoTiff(await (await bibliotheek('GeoTIFF')).fromUrl(bron.url));
+    }
+    await werkLaagBij(laag);
+  } catch (e) {
+    laag.status = 'fout'; laag.fout = e.message;
+    toonDashboard();
+  }
+}
+
+// Een laag (opnieuw) ophalen, analyseren en tekenen voor de gekozen gemeente
+async function werkLaagBij(laag) {
+  const nr = kiesNummer;
+  laag.status = 'bezig';
+  if (STAND.tab === 'eigen') toonDashboard();
+  try {
+    if (laag.haal) {
+      laag.geojson = await laag.haal();
+      if (nr !== kiesNummer) return;
+      Object.assign(laag, vectorAnalyse(laag.geojson));
+      await kaartVector(laag);
+    } else {
+      const raster = await laag.haalRaster();
+      if (nr !== kiesNummer) return;
+      laag.maat = laag.telWaarde == null ? 'gemiddelde' : 'aandeel';
+      laag.resultaat = zonaal(waardeOp(raster), laag.telWaarde);
+      laag.beeld = rasterBeeld(raster, laag.telWaarde);
+      await kaartBeeld(laag);
+    }
+    laag.status = 'ok';
+  } catch (e) { laag.status = 'fout'; laag.fout = e.message; }
+  if (STAND.kleurOp === `eigen:${laag.id}`) kleurBuurten();
+  if (STAND.tab === 'eigen') toonDashboard();
+}
+
+// Na het kiezen van een andere gemeente alle lagen opnieuw analyseren
+function eigenVoorGemeente() {
+  for (const laag of EIGEN.lagen) if (laag.haal || laag.haalRaster) werkLaagBij(laag);
+}
+
+// De waarde (0 tot 1) voor de kleur van een buurt op een eigen laag
+function eigenKleurWaarde(p) {
+  const laag = EIGEN.lagen.find(l => `eigen:${l.id}` === STAND.kleurOp), v = laag?.resultaat?.get(p.buurtcode)?.v;
+  if (v == null) return null;
+  if (laag.maat === 'dekking' || laag.maat === 'aandeel') return v / 100;
+  const alle = [...laag.resultaat.values()].map(x => x.v).filter(x => x != null);
+  const laagste = Math.min(...alle), hoogste = Math.max(...alle);
+  return hoogste > laagste ? (v - laagste) / (hoogste - laagste) : 1;
+}
+
+// --- Het tabblad Eigen lagen ---
+
+const MAAT_TEKST = { aantal: 'objecten', lengte: 'm lengte', dekking: '% bedekt', gemiddelde: 'gemiddeld', aandeel: '% van de cellen' };
+
+// Het resultaat van een laag voor het gebied dat je bekijkt
+function eigenSamenvatting(laag) {
+  if (!laag.resultaat) return laag.tegels ? 'Kaartbeeld, alleen om te bekijken.' : '';
+  let som = 0, gewicht = 0;
+  for (const f of gebiedBuurten()) {
+    const x = laag.resultaat.get(f.properties.buurtcode);
+    if (x?.v == null) continue;
+    if (laag.maat === 'aantal' || laag.maat === 'lengte') som += x.v;
+    else { som += x.v * x.cellen; gewicht += x.cellen; }
+  }
+  if (laag.maat === 'aantal') return `${getal(som)} objecten in dit gebied`;
+  if (laag.maat === 'lengte') return `${getal(som)} m lengte in dit gebied`;
+  if (!gewicht) return 'Geen waarden in dit gebied.';
+  return laag.maat === 'gemiddelde' ? `Gemiddeld ${dec(som / gewicht, 2)} in dit gebied`
+    : laag.maat === 'aandeel' ? `${dec(som / gewicht)}% van de cellen heeft waarde ${laag.telWaarde}` : `${dec(som / gewicht)}% van dit gebied is bedekt`;
+}
+
+function eigenHtml() {
+  let html = kopHtml() + `<p class="klein">Voeg een eigen kaartlaag toe. Vectoren en rasters worden per buurt geanalyseerd
+    en je kunt de buurten erop kleuren. Een bestand kun je ook op de kaart slepen.</p>
+    <details open><summary>Bestand</summary>
+      <p class="klein">GeoJSON, GML, KML, KMZ, Shapefile (zip, of .shp met .dbf en .prj) of GeoTIFF/COG.</p>
+      <input type="file" id="eigenBestand" multiple accept=".geojson,.json,.gml,.xml,.kml,.kmz,.zip,.shp,.dbf,.prj,.cpg,.tif,.tiff"></details>
+    <details open><summary>Dienst op internet</summary>
+      <div class="instelling"><label for="eigenVoorbeeld">Voorbeeld</label><select id="eigenVoorbeeld"><option value="">Kies een voorbeeld</option>
+        ${VOORBEELDEN.map((v, i) => `<option value="${i}">${esc(v.naam)}</option>`).join('')}</select></div>
+      <div class="instelling"><label for="eigenType">Soort</label><select id="eigenType">
+        ${[['wfs', 'WFS (vectoren)'], ['wfs-gml', 'WFS als GML'], ['wms', 'WMS (kaartbeeld)'], ['wmts', 'WMTS (tegels)'], ['wcs', 'WCS (raster)'], ['cog', 'COG (raster)']]
+          .map(([w, t]) => `<option value="${w}">${t}</option>`).join('')}</select></div>
+      <div class="instelling"><label for="eigenUrl">Adres</label><input id="eigenUrl" placeholder="https://…"></div>
+      <div class="instelling"><label for="eigenLaag">Laagnaam</label><input id="eigenLaag" placeholder="bij WFS, WMS en WCS"></div>
+      <div class="instelling"><label for="eigenWaarde" title="Alleen bij rasters: tel het aandeel cellen met deze waarde, bijvoorbeeld 10 voor bomen in ESA WorldCover">Tel waarde</label>
+        <input id="eigenWaarde" type="number" placeholder="leeg = gemiddelde"></div>
+      <p><button class="knop" id="eigenToevoegen">Toevoegen</button></p></details>`;
+  if (EIGEN.melding) html += `<div class="fout">${esc(EIGEN.melding)}</div>`;
+  html += '<h3>Jouw lagen</h3>' + (EIGEN.lagen.length ? '' : '<p class="klein">Nog geen eigen lagen.</p>');
+  for (const laag of EIGEN.lagen) {
+    const kleurt = STAND.kleurOp === `eigen:${laag.id}`;
+    html += `<div class="eigenlaag"><span class="stip" style="background:${laag.kleur}"></span><strong>${esc(laag.naam)}</strong>
+      <span class="klein">${esc(laag.formaat || '')}</span><br>
+      ${laag.status === 'bezig' ? 'Bezig met ophalen en analyseren…' : laag.status === 'fout' ? `<span class="fout">Lukt niet: ${esc(laag.fout)}</span>` : esc(eigenSamenvatting(laag))}
+      <div class="eigenknoppen">${laag.resultaat ? `<button class="knop" data-kleur="${laag.id}">${kleurt ? 'Kleur terug' : 'Kleur buurten hierop'}</button>` : ''}
+        <button class="knop" data-zichtbaar="${laag.id}">${laag.zichtbaar ? 'Verbergen' : 'Tonen'}</button>
+        <button class="knop" data-weg="${laag.id}" aria-label="Laag verwijderen">✕</button></div></div>`;
+  }
+  return html;
+}
+
+// Knoppen en velden in het tabblad
+$('inhoud').addEventListener('click', e => {
+  const laag = id => EIGEN.lagen.find(l => l.id === id);
+  if (e.target.id === 'eigenToevoegen') {
+    const bron = { type: $('eigenType').value, url: $('eigenUrl').value.trim(), laag: $('eigenLaag').value.trim(), waarde: $('eigenWaarde').value };
+    const vb = VOORBEELDEN[$('eigenVoorbeeld').value];
+    EIGEN.melding = !bron.url ? 'Vul het adres van de dienst in.' : (['wfs', 'wfs-gml', 'wms', 'wcs'].includes(bron.type) && !bron.laag) ? 'Vul de laagnaam in.' : '';
+    if (!EIGEN.melding) voegLaagToe({ ...bron, naam: vb && vb.url === bron.url && vb.type === bron.type ? vb.naam : '' });
+    else toonDashboard();
+  }
+  const id = e.target.dataset.kleur || e.target.dataset.zichtbaar || e.target.dataset.weg;
+  if (!id || !laag(id)) return;
+  if (e.target.dataset.kleur) {
+    STAND.kleurOp = STAND.kleurOp === `eigen:${id}` ? (DATA.openbaar ? 'park' : 'totaal') : `eigen:${id}`;
+    kleurBuurten();
+  } else if (e.target.dataset.zichtbaar) {
+    laag(id).zichtbaar = !laag(id).zichtbaar;
+    kaartZichtbaar(laag(id));
+  } else {
+    kaartWeg(laag(id));
+    EIGEN.lagen = EIGEN.lagen.filter(l => l.id !== id);
+    if (STAND.kleurOp === `eigen:${id}`) { STAND.kleurOp = DATA.openbaar ? 'park' : 'totaal'; kleurBuurten(); }
+  }
+  toonDashboard();
+});
+$('inhoud').addEventListener('change', e => {
+  if (e.target.id === 'eigenBestand' && e.target.files.length) voegLaagToe({ type: 'bestand', bestanden: e.target.files });
+  if (e.target.id === 'eigenVoorbeeld' && VOORBEELDEN[e.target.value]) {
+    const v = VOORBEELDEN[e.target.value];
+    $('eigenType').value = v.type; $('eigenUrl').value = v.url; $('eigenLaag').value = v.laag || ''; $('eigenWaarde').value = v.waarde ?? '';
+  }
+});
+
+// Een bestand op de kaart slepen voegt het toe
+$('kaart').addEventListener('dragover', e => e.preventDefault());
+$('kaart').addEventListener('drop', e => {
+  e.preventDefault();
+  if (!e.dataTransfer.files.length) return;
+  STAND.tab = 'eigen';
+  $('tabs').querySelectorAll('[data-tab]').forEach(k => k.setAttribute('aria-selected', String(k.dataset.tab === 'eigen')));
+  voegLaagToe({ type: 'bestand', bestanden: e.dataTransfer.files });
+});
+
+// --- Eigen lagen op de 3D-kaart ---
+async function kaartVector(laag) {
+  kaartWeg(laag);
+  const kleur = Cesium.Color.fromCssColorString(laag.kleur);
+  laag.kaartObject = await Cesium.GeoJsonDataSource.load(laag.geojson,
+    { clampToGround: true, stroke: kleur, fill: kleur.withAlpha(0.35), strokeWidth: 2, markerColor: kleur, markerSize: 28 });
+  laag.kaartObject.show = laag.zichtbaar;
+  viewer.dataSources.add(laag.kaartObject);
+}
+async function kaartBeeld(laag) {
+  kaartWeg(laag);
+  const [w, z, o, n] = laag.beeld.vak;
+  const plaatje = await Cesium.SingleTileImageryProvider.fromUrl(laag.beeld.doek.toDataURL(), { rectangle: Cesium.Rectangle.fromDegrees(w, z, o, n) });
+  laag.kaartObject = viewer.imageryLayers.addImageryProvider(plaatje);
+  Object.assign(laag.kaartObject, { alpha: 0.8, show: laag.zichtbaar });
+}
+async function kaartTegels(laag) {
+  laag.kaartObject = viewer.imageryLayers.addImageryProvider(laag.wms
+    ? new Cesium.WebMapServiceImageryProvider({ url: laag.wms.url, layers: laag.wms.laag, parameters: { transparent: true, format: 'image/png' } })
+    : new Cesium.UrlTemplateImageryProvider({ url: laag.tegels }));
+}
+function kaartZichtbaar(laag) {
+  if (laag.kaartObject) laag.kaartObject.show = laag.zichtbaar;
+}
+function kaartWeg(laag) {
+  if (laag.kaartObject instanceof Cesium.ImageryLayer) viewer.imageryLayers.remove(laag.kaartObject);
+  else if (laag.kaartObject) viewer.dataSources.remove(laag.kaartObject);
+  laag.kaartObject = null;
+}
+
+
+// #####################################################################
+//  12. UITLEG EN START
 // #####################################################################
 
 $('uitlegKnop').addEventListener('click', () => $('uitleg').showModal());
@@ -1301,7 +1830,7 @@ async function start() {
 }
 
 // #####################################################################
-//  12. WELKOM EN RONDLEIDING (versie met gebruikershandleiding)
+//  13. WELKOM EN RONDLEIDING (versie met gebruikershandleiding)
 // #####################################################################
 
 // De stappen: welk onderdeel (CSS-selector) en wat erover te zeggen is
@@ -1313,6 +1842,7 @@ const RONDLEIDING = [
   ['#zoekVak', 'Zoek een adres om de uitslag voor één woning te zien.'],
   ['#legenda', 'De legenda legt de kleuren uit. Rood is weinig groen, donkergroen is veel groen.'],
   ['#lagen', 'Hier zet je kaartlagen aan of uit, zoals de luchtfoto of de kadastrale kaart.'],
+  ['#tabs [data-tab="eigen"]', 'Op het tabblad Eigen lagen voeg je zelf een kaartlaag toe, zoals een WFS, een Shapefile of een GeoTIFF.'],
   ['#uitlegKnop', 'Met de knop i lees je de uitleg terug. Onder Instellingen in het dashboard pas je de normen aan.'],
 ];
 let rlStap = 0;

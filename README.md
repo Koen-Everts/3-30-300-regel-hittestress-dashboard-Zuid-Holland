@@ -1,22 +1,39 @@
 # 3-30-300-regel-hittestress-dashboard-Zuid-Holland
 
-Dashboard 3-30-300 en hittestress voor de provincie Zuid-Holland, versie 18-12-2026.
+Dashboard 3-30-300 en hittestress voor de provincie Zuid-Holland, versie 18-12-2026 b.
 
 ## Dashboards
 
 Elk dashboard is één leesbaar HTML-bestand van minder dan 2000 regels, met de opmaak en de code erin.
-Alleen bibliotheken komen van internet: Cesium (3D), MapLibre (2D) en GeoTIFF (voor de hitte).
+Alleen bibliotheken komen van internet: Cesium (3D), MapLibre (2D), GeoTIFF.js, togeojson, JSZip en shpjs.
 
 | Bestand | Kaart | Regels |
 |---|---|---|
-| `huidige-leesbare-versie-dashboard-3D-Cesium-3-30-300.html` | 3D (Cesium) | 1.257 |
-| `huidige-leesbare-versie-dashboard-3D-Cesium-3-30-300-met-gebruikershandleiding.html` | 3D (Cesium), met welkomstscherm en rondleiding | 1.361 |
-| `huidige-leesbare-versie-dashboard-2D-MapLibre-3-30-300.html` | 2D (MapLibre) | 1.171 |
-| `huidige-leesbare-versie-dashboard-2D-MapLibre-3-30-300-met-gebruikershandleiding.html` | 2D (MapLibre), met welkomstscherm en rondleiding | 1.275 |
+| `huidige-leesbare-versie-dashboard-3D-Cesium-3-30-300.html` | 3D (Cesium) | 1.785 |
+| `huidige-leesbare-versie-dashboard-3D-Cesium-3-30-300-met-gebruikershandleiding.html` | 3D (Cesium), met welkomstscherm en rondleiding | 1.891 |
+| `huidige-leesbare-versie-dashboard-2D-MapLibre-3-30-300.html` | 2D (MapLibre) | 1.701 |
+| `huidige-leesbare-versie-dashboard-2D-MapLibre-3-30-300-met-gebruikershandleiding.html` | 2D (MapLibre), met welkomstscherm en rondleiding | 1.807 |
 
 Wat erin zit: gemeente, wijk en buurt kiezen, de buurten gekleurd op 3-30-300, de cijfers per gebied, de buurten
 met de laagste score, een woning zoeken of aanklikken, hittestress (RIVM), de normen en "Groen vanaf" aanpassen
 en een uitleg. De instellingen staan bovenaan het programma (deel 1).
+
+## GIS-standaarden en formaten
+
+| Standaard | Gebruik in het dashboard |
+|---|---|
+| WMTS | achtergrondkaarten en luchtfoto (PDOK), eigen tegellagen |
+| WMS | kadastrale kaart (PDOK), eigen kaartlagen |
+| WCS | hitte-eiland (RIVM), eigen rasters zoals de hoogte (AHN) |
+| WFS | eigen vectorlagen als GeoJSON of als GML, bijvoorbeeld Natura 2000 |
+| GeoJSON | buurten en gemeenten (`data/`), BAG-panden, eigen bestanden |
+| GML | antwoorden van een WFS en eigen bestanden |
+| KML en KMZ | eigen bestanden |
+| Shapefile | eigen bestanden (zip, of .shp met .dbf en .prj) |
+| COG | eigen rasters via internet of als bestand |
+
+Op het tabblad **Eigen lagen** voeg je een bestand of dienst toe. Vectoren en rasters worden per buurt
+geanalyseerd (aantal, lengte, bedekking of gemiddelde waarde) en je kunt de buurten erop kleuren.
 
 ## Gegevens
 
